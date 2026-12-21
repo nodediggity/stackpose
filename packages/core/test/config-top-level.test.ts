@@ -45,3 +45,52 @@ test('every problem is reported, not just the first', () => {
     { path: ['routes'], message: 'must be a list' },
   ]);
 });
+
+test('an unknown key is a problem that lists the known keys', () => {
+  assert.deepEqual(problemsOf({ ...minimal(), cache: true }), [
+    { path: ['cache'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes' },
+  ]);
+});
+
+test('a near miss gets a "did you mean"', () => {
+  const { version: _, routes, ...rest } = minimal();
+  assert.deepEqual(problemsOf({ ...rest, versoin: 1, Routes: routes }), [
+    { path: ['version'], message: 'is required' },
+    { path: ['routes'], message: 'is required' },
+    { path: ['versoin'], message: 'is not a known key', hint: 'did you mean "version"?' },
+    { path: ['Routes'], message: 'is not a known key', hint: 'did you mean "routes"?' },
+  ]);
+});
+
+test('a key that is already there is not suggested', () => {
+  assert.deepEqual(problemsOf({ ...minimal(), version2: 2 }), [
+    { path: ['version2'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes' },
+  ]);
+});
+
+test('missing keys come first, then problems in the order the keys are written', () => {
+  assert.deepEqual(problemsOf({ routes: [], extra: 1, upstreams: {} }), [
+    { path: ['version'], message: 'is required' },
+    { path: ['routes'], message: 'needs at least one route' },
+    { path: ['extra'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes' },
+    { path: ['upstreams'], message: 'needs at least one upstream' },
+  ]);
+});
+
+test("keys named like JavaScript's built-ins are unknown keys, not a crash", () => {
+  const input = JSON.parse('{"version":1,"upstreams":{"api":{}},"routes":[{}],"toString":1,"__proto__":{"version":1}}') as unknown;
+  assert.deepEqual(problemsOf(input), [
+    { path: ['toString'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes' },
+    { path: ['__proto__'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes' },
+  ]);
+  const { version: _, ...unversioned } = minimal();
+  assert.deepEqual(problemsOf(Object.assign(Object.create({ version: 1 }) as object, unversioned)), [{ path: ['version'], message: 'is required' }]);
+});
+
+test('a name such as __proto__ is kept as a name', () => {
+  const input = JSON.parse('{"version":1,"upstreams":{"__proto__":{"baseUrl":"https://a.example"}},"routes":[{}]}') as unknown;
+  const result = validateConfig(input);
+  assert.ok(result.ok);
+  assert.deepEqual(Object.keys(result.config.upstreams), ['__proto__']);
+  assert.equal(Object.getPrototypeOf(result.config.upstreams), Object.prototype);
+});

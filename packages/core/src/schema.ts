@@ -1,4 +1,5 @@
 import type { Path, Problem } from './problems.ts';
+import { closest } from './suggest.ts';
 
 export type Schema<T> = {
   read(value: unknown, path: Path, problems: Problem[]): T | undefined;
@@ -21,21 +22,33 @@ export function object<F extends Fields>(fields: F): Schema<{ readonly [K in key
         problems.push({ path, message: 'must be a map' });
         return undefined;
       }
-      const result: Record<string, unknown> = {};
+      const result: [string, unknown][] = [];
       let valid = true;
-      for (const [key, schema] of Object.entries(fields)) {
-        if (!(key in value)) {
-          problems.push({ path: [...path, key], message: 'is required' });
+      const known = Object.keys(fields);
+      for (const key of known) {
+        if (Object.hasOwn(value, key)) continue;
+        problems.push({ path: [...path, key], message: 'is required' });
+        valid = false;
+      }
+      for (const [key, entry] of Object.entries(value)) {
+        const schema = Object.hasOwn(fields, key) ? fields[key] : undefined;
+        if (schema === undefined) {
+          problems.push({ path: [...path, key], message: 'is not a known key', hint: unknownKeyHint(key, known, value) });
           valid = false;
           continue;
         }
-        const read = schema.read(value[key], [...path, key], problems);
+        const read = schema.read(entry, [...path, key], problems);
         if (read === undefined) valid = false;
-        else result[key] = read;
+        else result.push([key, read]);
       }
-      return valid ? (Object.freeze(result) as { readonly [K in keyof F]: Infer<F[K]> }) : undefined;
+      return valid ? (Object.freeze(Object.fromEntries(result)) as { readonly [K in keyof F]: Infer<F[K]> }) : undefined;
     },
   };
+}
+
+function unknownKeyHint(key: string, known: readonly string[], present: Record<string, unknown>): string {
+  const suggestion = closest(key, known.filter((candidate) => !Object.hasOwn(present, candidate)));
+  return suggestion === undefined ? `expected one of ${known.join(', ')}` : `did you mean "${suggestion}"?`;
 }
 
 export function literal<const T extends string | number | boolean>(expected: T): Schema<T> {
@@ -60,14 +73,14 @@ export function record<T>(item: Schema<T>, noun: string): Schema<{ readonly [nam
         problems.push({ path, message: `needs at least one ${noun}` });
         return undefined;
       }
-      const result: Record<string, T> = {};
+      const result: [string, T][] = [];
       let valid = true;
       for (const [key, entry] of entries) {
         const read = item.read(entry, [...path, key], problems);
         if (read === undefined) valid = false;
-        else result[key] = read;
+        else result.push([key, read]);
       }
-      return valid ? Object.freeze(result) : undefined;
+      return valid ? Object.freeze(Object.fromEntries(result)) : undefined;
     },
   };
 }
@@ -118,13 +131,13 @@ function frozenJson(value: unknown): Json | undefined {
     return Object.freeze(items);
   }
   if (isMap(value) && Object.getPrototypeOf(value) === Object.prototype) {
-    const entries: Record<string, Json> = {};
+    const entries: [string, Json][] = [];
     for (const [key, item] of Object.entries(value)) {
       const copy = frozenJson(item);
       if (copy === undefined) return undefined;
-      entries[key] = copy;
+      entries.push([key, copy]);
     }
-    return Object.freeze(entries);
+    return Object.freeze(Object.fromEntries(entries));
   }
   return undefined;
 }
