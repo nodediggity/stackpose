@@ -1,9 +1,11 @@
 import type { Problem } from './problems.ts';
-import { json, list, literal, object, optional, record, refine, string, type Json } from './schema.ts';
+import { duration, json, list, literal, object, optional, record, refine, string, type Json } from './schema.ts';
 
 export type Upstream = {
   readonly baseUrl: string;
   readonly headers?: { readonly [name: string]: string };
+  /** Milliseconds. */
+  readonly timeout?: number;
 };
 
 export type Config = {
@@ -32,7 +34,7 @@ const baseUrl = refine(string(), (text) => {
   return { value: url.href.replace(/\/+$/, '') };
 });
 
-const upstream = object({ baseUrl, headers: optional(headers) });
+const upstream = object({ baseUrl, headers: optional(headers), timeout: optional(duration()) });
 
 const configSchema = object({
   version: literal(1),

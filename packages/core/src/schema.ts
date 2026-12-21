@@ -163,6 +163,32 @@ export function refine<T>(schema: Schema<string>, refinement: (value: string) =>
   };
 }
 
+const durationUnits = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 } as const;
+const durationText = /^(\d+)(?:\.(\d+))?(ms|s|m|h)$/;
+
+/** A positive whole number of milliseconds, written as a number of milliseconds or as text such as "1.5s". */
+export function duration(): Schema<number> {
+  return {
+    read(value, path, problems) {
+      const milliseconds = typeof value === 'number' ? value : typeof value === 'string' ? durationFromText(value) : undefined;
+      if (milliseconds !== undefined && Number.isSafeInteger(milliseconds) && milliseconds >= 1) return milliseconds;
+      problems.push({ path, message: 'must be a duration of at least 1ms', hint: 'try "800ms" or "2s"' });
+      return undefined;
+    },
+  };
+}
+
+function durationFromText(text: string): number | undefined {
+  const match = durationText.exec(text);
+  if (match === null) return undefined;
+  const [, whole = '', fraction = '', unit = 'ms'] = match;
+  const factor = durationUnits[unit as keyof typeof durationUnits];
+  const scale = 10 ** fraction.length;
+  const fractionMilliseconds = Number(fraction || '0') * factor;
+  if (fractionMilliseconds % scale !== 0) return undefined;
+  return Number(whole) * factor + fractionMilliseconds / scale;
+}
+
 export function json(): Schema<Json> {
   return {
     read(value, path, problems) {
