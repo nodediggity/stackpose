@@ -1,0 +1,32 @@
+name: Maintenance
+description: For maintainers. CI, a flaky test, the tooling or a clean-up, not a problem with stackpose itself.
+labels: [maintenance]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Title the issue with what goes wrong, as a plain sentence, such as "The Node 22.18 job takes twice as long as Node 26".
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: One or two sentences, for someone reading only this.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you see, and where, with links to the runs or tests. One point to a bullet.
+    validations:
+      required: true
+  - type: textarea
+    id: known
+    attributes:
+      label: What's known
+      description: What's been ruled out or measured so far.
+  - type: textarea
+    id: next
+    attributes:
+      label: Next step
+      description: What would find the cause or fix it.

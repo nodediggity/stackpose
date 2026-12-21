@@ -1,0 +1,30 @@
+name: A new Node, Wrangler or Workers runtime breaks stackpose
+description: stackpose stops building, testing or running on a new Node, TypeScript, Wrangler or Workers runtime.
+labels: [new-version]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us early.
+
+        Title the issue as a plain sentence naming the version and what breaks, such as "stackpose build fails on Node 28".
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: The output of `node --version`, `npx tsc --version` and `npx wrangler --version`, and the Worker's compatibility date.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: Does building, testing or running break? Include the error.
+    validations:
+      required: true
+  - type: textarea
+    id: previous
+    attributes:
+      label: The last version that worked
+      placeholder: Node 26.10, Wrangler 5.2

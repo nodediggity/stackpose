@@ -1,0 +1,19 @@
+name: Feature request
+description: Something stackpose could do.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Title the issue as a plain sentence saying what you would like, such as "Cache a route's response for signed-out users".
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you're trying to do
+      description: The problem, in your own words, before any solution. A screen and the API calls behind it help.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help

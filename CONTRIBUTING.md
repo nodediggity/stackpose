@@ -30,10 +30,22 @@ This type-checks every package and its tests with `tsc -b`, then runs the tests 
 - Keep code comments few: only a reason or contract the code can't show.
 - Match the style of the code around your change.
 
-## Pull requests
+## Pull requests and issues
 
 1. Fork and create a branch from `main`.
 2. Make your change, then run `npm test`.
-3. Describe what changed and how you tested it.
+3. Open a pull request with a title and description as below. Say how you tested it, including the Node versions.
+
+A pull request needs the `test` check to pass, and a review from the code owner.
+
+A pull request's title is its slice's number and name, as its branch is named: the branch `002_repository` becomes `002: Repository`. Use sentence case, with no full stop, in at most 72 characters.
+
+An issue's title is a plain sentence saying what goes wrong, as you see it, or what you'd like.
+
+A description starts with a summary of one or two sentences, then fills in the template's sections, one point to a bullet. Say what changed and why, not how you got there.
+
+## Reporting a security problem
+
+Please don't open an issue. See [SECURITY.md](SECURITY.md).
 
 By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE).
