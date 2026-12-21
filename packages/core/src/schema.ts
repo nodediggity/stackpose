@@ -27,7 +27,12 @@ function isMap(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function object<F extends Fields>(fields: F): Schema<ObjectOf<F>> {
+type ObjectOptions<T> = {
+  /** Checks rules between fields, once every field has been read. */
+  readonly check?: (value: T, path: Path, problems: Problem[]) => void;
+};
+
+export function object<F extends Fields>(fields: F, options: ObjectOptions<ObjectOf<F>> = {}): Schema<ObjectOf<F>> {
   return {
     read(value, path, problems) {
       if (!isMap(value)) {
@@ -57,7 +62,11 @@ export function object<F extends Fields>(fields: F): Schema<ObjectOf<F>> {
         if (read === undefined) valid = false;
         else result.push([key, read]);
       }
-      return valid ? (Object.freeze(Object.fromEntries(result)) as ObjectOf<F>) : undefined;
+      if (!valid) return undefined;
+      const read = Object.freeze(Object.fromEntries(result)) as ObjectOf<F>;
+      const before = problems.length;
+      options.check?.(read, path, problems);
+      return problems.length === before ? read : undefined;
     },
   };
 }
@@ -105,8 +114,8 @@ export function literal<const T extends string | number | boolean>(expected: T):
 type RecordOptions = {
   /** Names what the map holds, when it needs at least one. */
   readonly atLeastOne?: string;
-  /** Returns a problem's message for a key that isn't allowed. */
-  readonly checkKey?: (key: string) => string | undefined;
+  /** Returns a problem for a key that isn't allowed. */
+  readonly checkKey?: (key: string) => Omit<Problem, 'path'> | undefined;
 };
 
 export function record<T>(item: Schema<T>, options: RecordOptions = {}): Schema<{ readonly [name: string]: T }> {
@@ -126,7 +135,7 @@ export function record<T>(item: Schema<T>, options: RecordOptions = {}): Schema<
       for (const [key, entry] of entries) {
         const keyProblem = options.checkKey?.(key);
         if (keyProblem !== undefined) {
-          problems.push({ path: [...path, key], message: keyProblem });
+          problems.push({ path: [...path, key], ...keyProblem });
           valid = false;
           continue;
         }
@@ -212,6 +221,16 @@ function durationFromText(text: string): number | undefined {
   const fractionMilliseconds = Number(fraction || '0') * factor;
   if (fractionMilliseconds % scale !== 0) return undefined;
   return Number(whole) * factor + fractionMilliseconds / scale;
+}
+
+export function scalar(): Schema<string | number | boolean> {
+  return {
+    read(value, path, problems) {
+      if (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return value;
+      problems.push({ path, message: 'must be a string, a number, true or false' });
+      return undefined;
+    },
+  };
 }
 
 export function json(): Schema<Json> {
