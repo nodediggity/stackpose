@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { Ajv } from 'ajv';
+import { jsonSchema, validateConfig } from '@stackpose/core';
+import { minimal } from './fixtures.ts';
+
+const full = {
+  version: 1,
+  upstreams: {
+    api: { baseUrl: 'https://api.example.com/v2', headers: { authorization: '${request.headers.authorization}' }, timeout: '2s' },
+    recs: { baseUrl: 'http://recs.internal', timeout: 800 },
+  },
+  routes: [
+    {
+      path: '/users/:id/overview',
+      method: 'GET',
+      steps: {
+        user: { upstream: 'api', path: '/users/${request.params.id}', query: { fields: 'name', limit: 3, fresh: true }, retry: { attempts: 2 } },
+        recs: { upstream: 'recs', path: '/for/${user.id}', headers: { 'accept-language': 'en' }, timeout: '1.5s', onError: 'default', default: [] },
+        exists: { upstream: 'api', path: '/ping', method: 'HEAD', onError: 'omit' },
+      },
+      respond: { name: '$user.name', recs: { $map: '$recs.items', as: { id: '$item.id' } } },
+    },
+    { path: '/posts/:id/like', method: 'POST', steps: { like: { upstream: 'api', path: '/posts/${request.params.id}/likes', method: 'POST', body: { liked: true } } }, respond: null },
+  ],
+};
+
+function changed(change: (config: Record<string, any>) => void): Record<string, unknown> {
+  const config = structuredClone(full) as Record<string, any>;
+  change(config);
+  return config;
+}
+
+const structuralMistakes: Record<string, unknown> = {
+  'a list at the root': [full],
+  'version as a string': changed((c) => (c.version = '1')),
+  'an unknown top-level key': changed((c) => (c.cache = true)),
+  'no upstreams': changed((c) => (c.upstreams = {})),
+  'an upstream without a baseUrl': changed((c) => delete c.upstreams.api.baseUrl),
+  'a baseUrl that is a number': changed((c) => (c.upstreams.api.baseUrl = 42)),
+  'a baseUrl with a query': changed((c) => (c.upstreams.api.baseUrl = 'https://api.example.com?key=1')),
+  'a baseUrl without http': changed((c) => (c.upstreams.api.baseUrl = 'ftp://files.example.com')),
+  'a header name with a space': changed((c) => (c.upstreams.api.headers = { 'bad name': 'x' })),
+  'a header value that is a number': changed((c) => (c.upstreams.api.headers = { 'x-version': 2 })),
+  'a timeout in days': changed((c) => (c.upstreams.api.timeout = '2d')),
+  'a timeout of 0': changed((c) => (c.upstreams.api.timeout = 0)),
+  'no routes': changed((c) => (c.routes = [])),
+  'a route path without a slash': changed((c) => (c.routes[0].path = 'home')),
+  'a method in lower case': changed((c) => (c.routes[0].method = 'get')),
+  'a route without respond': changed((c) => delete c.routes[0].respond),
+  'a route with no steps': changed((c) => (c.routes[0].steps = {})),
+  'a step name starting with a digit': changed((c) => (c.routes[0].steps['2fa'] = c.routes[0].steps.user)),
+  'a step named request': changed((c) => (c.routes[0].steps.request = c.routes[0].steps.user)),
+  "the design's retries": changed((c) => (c.routes[0].steps.user.retries = 2)),
+  'a query value that is a list': changed((c) => (c.routes[0].steps.user.query = { ids: [1, 2] })),
+  'an unknown onError': changed((c) => (c.routes[0].steps.user.onError = 'ignore')),
+  'six retry attempts': changed((c) => (c.routes[0].steps.user.retry = { attempts: 6 })),
+  'retry as a number': changed((c) => (c.routes[0].steps.user.retry = 2)),
+};
+
+const ajv = new Ajv({ strict: true, allowUnionTypes: true, allErrors: true });
+const matchesSchema = ajv.compile(jsonSchema());
+
+test('the committed JSON Schema is the generated one', () => {
+  const committed: unknown = JSON.parse(readFileSync(new URL('../schema/stackpose.schema.json', import.meta.url), 'utf8'));
+  assert.deepEqual(committed, jsonSchema(), 'run "npm run schema" to write it again');
+});
+
+test('the JSON Schema is a draft-07 schema for stackpose.yaml', () => {
+  const schema = jsonSchema();
+  assert.equal(schema.$schema, 'http://json-schema.org/draft-07/schema#');
+  assert.equal(schema.$id, 'https://stackpose.dev/schema/stackpose.schema.json');
+});
+
+test('the JSON Schema accepts every config stackpose accepts', () => {
+  for (const [name, config] of Object.entries({ minimal: minimal(), full })) {
+    assert.ok(validateConfig(config).ok, `stackpose rejects ${name}`);
+    assert.ok(matchesSchema(config), `the schema rejects ${name}: ${ajv.errorsText(matchesSchema.errors)}`);
+  }
+});
+
+test('the JSON Schema rejects the structural mistakes stackpose rejects', () => {
+  for (const [name, config] of Object.entries(structuralMistakes)) {
+    assert.equal(validateConfig(config).ok, false, `stackpose accepts ${name}`);
+    assert.equal(matchesSchema(config), false, `the schema accepts ${name}`);
+  }
+});
+
+test('the JSON Schema gives the defaults stackpose fills in', () => {
+  const step = (jsonSchema() as any).properties.routes.items.properties.steps.additionalProperties.properties;
+  assert.equal(step.method.default, 'GET');
+  assert.equal(step.onError.default, 'fail');
+  assert.deepEqual(step.retry.default, { attempts: 0 });
+});

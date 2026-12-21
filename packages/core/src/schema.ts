@@ -1,8 +1,12 @@
 import type { Path, Problem } from './problems.ts';
 import { closest } from './suggest.ts';
 
+export type JsonSchema = { readonly [keyword: string]: unknown };
+
 export type Schema<T> = {
   read(value: unknown, path: Path, problems: Problem[]): T | undefined;
+  /** The same rules, as far as JSON Schema can say them, for editors. */
+  readonly json: JsonSchema;
 };
 
 export type Infer<S> = S extends Schema<infer T> ? T : never;
@@ -35,7 +39,14 @@ type ObjectOptions<T> = {
 };
 
 export function object<F extends Fields>(fields: F, options: ObjectOptions<ObjectOf<F>> = {}): Schema<ObjectOf<F>> {
+  const required = Object.entries(fields).filter(([, schema]) => !isOptional(schema)).map(([key]) => key);
   return {
+    json: {
+      type: 'object',
+      properties: Object.fromEntries(Object.entries(fields).map(([key, schema]) => [key, schema.json])),
+      ...(required.length > 0 ? { required } : {}),
+      additionalProperties: false,
+    },
     read(value, path, problems) {
       if (!isMap(value)) {
         problems.push({ path, message: 'must be a map' });
@@ -80,7 +91,11 @@ export function optional<T>(schema: Schema<T>): Optional<T> {
 
 /** A field that may be left out, and then has the given value. */
 export function withDefault<T>(schema: Schema<T>, fallback: T): Defaulted<T> & Optional<T> {
-  return { ...schema, optional: true, fallback };
+  return { ...schema, json: { ...schema.json, default: fallback }, optional: true, fallback };
+}
+
+export function describe<S extends Schema<unknown>>(schema: S, description: string): S {
+  return { ...schema, json: { description, ...schema.json } };
 }
 
 function isOptional(schema: Schema<unknown> | undefined): boolean {
@@ -95,6 +110,7 @@ function unknownKeyHint(key: string, known: readonly string[], present: Record<s
 export function oneOf<const T extends string>(choices: readonly T[]): Schema<T> {
   const message = `must be one of ${choices.join(', ')}`;
   return {
+    json: { enum: choices },
     read(value, path, problems) {
       if (choices.includes(value as T)) return value as T;
       const suggestion = typeof value === 'string' ? closest(value, choices) : undefined;
@@ -106,6 +122,7 @@ export function oneOf<const T extends string>(choices: readonly T[]): Schema<T> 
 
 export function literal<const T extends string | number | boolean>(expected: T): Schema<T> {
   return {
+    json: { const: expected },
     read(value, path, problems) {
       if (value === expected) return expected;
       problems.push({ path, message: `must be ${JSON.stringify(expected)}` });
@@ -119,10 +136,18 @@ type RecordOptions = {
   readonly atLeastOne?: string;
   /** Returns a problem for a key that isn't allowed. */
   readonly checkKey?: (key: string) => Omit<Problem, 'path'> | undefined;
+  /** The keys allowed, as JSON Schema, which `checkKey` checks. */
+  readonly keysJson?: JsonSchema;
 };
 
 export function record<T>(item: Schema<T>, options: RecordOptions = {}): Schema<{ readonly [name: string]: T }> {
   return {
+    json: {
+      type: 'object',
+      additionalProperties: item.json,
+      ...(options.atLeastOne === undefined ? {} : { minProperties: 1 }),
+      ...(options.keysJson === undefined ? {} : { propertyNames: { type: 'string', ...options.keysJson } }),
+    },
     read(value, path, problems) {
       if (!isMap(value)) {
         problems.push({ path, message: 'must be a map' });
@@ -153,6 +178,7 @@ export function record<T>(item: Schema<T>, options: RecordOptions = {}): Schema<
 
 export function list<T>(item: Schema<T>, noun: string): Schema<readonly T[]> {
   return {
+    json: { type: 'array', items: item.json, minItems: 1 },
     read(value, path, problems) {
       if (!Array.isArray(value)) {
         problems.push({ path, message: 'must be a list' });
@@ -177,6 +203,7 @@ export function list<T>(item: Schema<T>, noun: string): Schema<readonly T[]> {
 /** With `suggestQuotes`, a number or boolean gets a hint to quote it, for values YAML reads as numbers, such as 2. */
 export function string(options: { readonly suggestQuotes?: boolean } = {}): Schema<string> {
   return {
+    json: { type: 'string' },
     read(value, path, problems) {
       if (typeof value === 'string') return value;
       const quotable = options.suggestQuotes === true && (typeof value === 'number' || typeof value === 'boolean');
@@ -186,9 +213,14 @@ export function string(options: { readonly suggestQuotes?: boolean } = {}): Sche
   };
 }
 
-/** Reads a string, then checks or changes it, returning a problem or the new value. */
-export function refine<T>(schema: Schema<string>, refinement: (value: string) => { readonly value: T } | Omit<Problem, 'path'>): Schema<T> {
+/** Reads a string, then checks or changes it, returning a problem or the new value. `json` says what it can of the check. */
+export function refine<T>(
+  schema: Schema<string>,
+  json: JsonSchema,
+  refinement: (value: string) => { readonly value: T } | Omit<Problem, 'path'>,
+): Schema<T> {
   return {
+    json: { ...schema.json, ...json },
     read(value, path, problems) {
       const text = schema.read(value, path, problems);
       if (text === undefined) return undefined;
@@ -206,6 +238,12 @@ const durationText = /^(\d+)(?:\.(\d+))?(ms|s|m|h)$/;
 /** A positive whole number of milliseconds, written as a number of milliseconds or as text such as "1.5s". */
 export function duration(): Schema<number> {
   return {
+    json: {
+      anyOf: [
+        { type: 'integer', minimum: 1, description: 'Milliseconds.' },
+        { type: 'string', pattern: durationText.source, description: 'Such as "800ms", "2s", "1.5s", "1m" or "1h".' },
+      ],
+    },
     read(value, path, problems) {
       const milliseconds = typeof value === 'number' ? value : typeof value === 'string' ? durationFromText(value) : undefined;
       if (milliseconds !== undefined && Number.isSafeInteger(milliseconds) && milliseconds >= 1) return milliseconds;
@@ -228,6 +266,7 @@ function durationFromText(text: string): number | undefined {
 
 export function integer(minimum: number, maximum: number): Schema<number> {
   return {
+    json: { type: 'integer', minimum, maximum },
     read(value, path, problems) {
       if (Number.isInteger(value) && (value as number) >= minimum && (value as number) <= maximum) return value as number;
       problems.push({ path, message: `must be a whole number from ${minimum} to ${maximum}` });
@@ -238,6 +277,7 @@ export function integer(minimum: number, maximum: number): Schema<number> {
 
 export function scalar(): Schema<string | number | boolean> {
   return {
+    json: { type: ['string', 'number', 'boolean'] },
     read(value, path, problems) {
       if (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return value;
       problems.push({ path, message: 'must be a string, a number, true or false' });
@@ -248,6 +288,7 @@ export function scalar(): Schema<string | number | boolean> {
 
 export function json(): Schema<Json> {
   return {
+    json: {},
     read(value, path, problems) {
       const copy = frozenJson(value);
       if (copy === undefined) problems.push({ path, message: 'must be JSON: text, numbers, true, false, null, lists and maps' });

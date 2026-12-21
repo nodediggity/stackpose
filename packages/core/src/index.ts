@@ -1,5 +1,6 @@
 export {
   errorPolicies,
+  jsonSchema,
   methods,
   validateConfig,
   type Config,
@@ -11,4 +12,4 @@ export {
   type Upstream,
 } from './config.ts';
 export { formatPath, type Path, type Problem } from './problems.ts';
-export type { Json } from './schema.ts';
+export type { Json, JsonSchema } from './schema.ts';
