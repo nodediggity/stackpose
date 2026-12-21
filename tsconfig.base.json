@@ -11,7 +11,7 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
     "rewriteRelativeImportExtensions": true,
-    "customConditions": ["development"],
+    "customConditions": ["@stackpose/source"],
     "declaration": true,
     "composite": true,
     "skipLibCheck": true,

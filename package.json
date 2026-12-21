@@ -7,7 +7,7 @@
   "workspaces": ["packages/*"],
   "scripts": {
     "build": "tsc -b",
-    "test": "tsc -b && node --conditions=development --test \"packages/*/test/**/*.test.ts\" \"test/**/*.test.ts\""
+    "test": "tsc -b && node --conditions=@stackpose/source --test \"packages/*/test/**/*.test.ts\" \"test/**/*.test.ts\""
   },
   "devDependencies": {
     "@types/node": "22.20.8",
