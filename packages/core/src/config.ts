@@ -1,6 +1,6 @@
 import type { Problem } from './problems.ts';
 import { closest } from './suggest.ts';
-import { duration, json, list, literal, object, oneOf, optional, record, refine, scalar, string, withDefault, type Json } from './schema.ts';
+import { duration, integer, json, list, literal, object, oneOf, optional, record, refine, scalar, string, withDefault, type Json } from './schema.ts';
 
 export type Upstream = {
   readonly baseUrl: string;
@@ -13,6 +13,10 @@ export const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'] as cons
 
 export type Method = (typeof methods)[number];
 
+export const errorPolicies = ['fail', 'omit', 'default'] as const;
+
+export type ErrorPolicy = (typeof errorPolicies)[number];
+
 export type Step = {
   readonly upstream: string;
   readonly path: string;
@@ -20,6 +24,13 @@ export type Step = {
   readonly query?: { readonly [name: string]: string | number | boolean };
   readonly headers?: { readonly [name: string]: string };
   readonly body?: Json;
+  readonly onError: ErrorPolicy;
+  /** The step's value when it fails, with `onError: default`. */
+  readonly default?: Json;
+  /** Milliseconds. */
+  readonly timeout?: number;
+  /** Extra attempts after the first. */
+  readonly retry: { readonly attempts: number };
 };
 
 export type Route = {
@@ -86,12 +97,26 @@ function step(declaredUpstreams: readonly string[]) {
       query: optional(record(scalar())),
       headers: optional(headers),
       body: optional(json()),
+      onError: withDefault(oneOf(errorPolicies), 'fail'),
+      default: optional(json()),
+      timeout: optional(duration()),
+      retry: withDefault(object({ attempts: withDefault(integer(0, 5), 0) }), Object.freeze({ attempts: 0 })),
     },
     {
       check(read, at, problems) {
         if (read.body !== undefined && (read.method === 'GET' || read.method === 'HEAD')) {
           problems.push({ path: [...at, 'body'], message: `can't be sent with ${read.method}` });
         }
+        if (read.onError === 'default' && read.default === undefined) {
+          problems.push({ path: [...at, 'default'], message: 'is required with onError: default' });
+        }
+        if (read.onError !== 'default' && read.default !== undefined) {
+          problems.push({ path: [...at, 'default'], message: 'only applies with onError: default' });
+        }
+      },
+      hints: {
+        retries: (value) => `use "retry: { attempts: ${typeof value === 'number' ? value : 'n'} }"`,
+        needs: () => 'steps run after the steps their ${...} references name, so needs is not used',
       },
     },
   );
