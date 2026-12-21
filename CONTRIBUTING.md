@@ -16,7 +16,7 @@ npm ci
 npm test
 ```
 
-This type-checks every package and its tests with `tsc -b`, then runs the tests with `node --test`. Tests run from the TypeScript source, with no build first: each package's `development` export points at its `src`. It must pass with no warnings. CI runs the same command for every pull request on Node 22.18 and 26.
+This type-checks every package and its tests with `tsc -b`, then runs the tests with `node --test`. Tests run from the TypeScript source, with no build first: each package's `@stackpose/source` export condition points at its `src`. It must pass with no warnings. CI runs the same command for every pull request on Node 22.18 and 26.
 
 `npm run build` writes each package's `dist`, which is what gets published.
 

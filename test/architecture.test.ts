@@ -7,7 +7,11 @@ import { pathToFileURL } from 'node:url';
 
 const packagesFolder = join(import.meta.dirname, '..', 'packages');
 
-function manifest(packageFolder: string): { name: string; dependencies?: Record<string, string> } {
+function manifest(packageFolder: string): {
+  name: string;
+  dependencies?: Record<string, string>;
+  exports: Record<string, Record<string, string>>;
+} {
   return JSON.parse(readFileSync(join(packagesFolder, packageFolder, 'package.json'), 'utf8'));
 }
 
@@ -40,7 +44,12 @@ test('the core imports no Node modules', () => {
 });
 
 for (const packageFolder of ['core', 'cloudflare', 'cli']) {
-  test(`@stackpose/${packageFolder} resolves to its source in development`, async () => {
+  test(`@stackpose/${packageFolder} offers its source only under its own condition`, () => {
+    // Bundlers turn on "development" by themselves, and the source isn't published.
+    assert.deepEqual(Object.keys(manifest(packageFolder).exports['.'] ?? {}), ['@stackpose/source', 'types', 'default']);
+  });
+
+  test(`@stackpose/${packageFolder} resolves to its source under that condition`, async () => {
     const { name } = manifest(packageFolder);
     assert.equal(import.meta.resolve(name), pathToFileURL(join(packagesFolder, packageFolder, 'src', 'index.ts')).href);
     await import(name);
