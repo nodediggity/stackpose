@@ -78,7 +78,8 @@ test('missing keys come first, then problems in the order the keys are written',
 });
 
 test("keys named like JavaScript's built-ins are unknown keys, not a crash", () => {
-  const input = JSON.parse('{"version":1,"upstreams":{"api":{"baseUrl":"https://a.example"}},"routes":[{}],"toString":1,"__proto__":{"version":1}}') as unknown;
+  const valid = JSON.stringify(minimal()).slice(0, -1);
+  const input = JSON.parse(`${valid},"toString":1,"__proto__":{"version":1}}`) as unknown;
   assert.deepEqual(problemsOf(input), [
     { path: ['toString'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes' },
     { path: ['__proto__'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes' },
@@ -88,9 +89,9 @@ test("keys named like JavaScript's built-ins are unknown keys, not a crash", () 
 });
 
 test('a name such as __proto__ is kept as a name', () => {
-  const input = JSON.parse('{"version":1,"upstreams":{"__proto__":{"baseUrl":"https://a.example"}},"routes":[{}]}') as unknown;
+  const input = JSON.parse(JSON.stringify(minimal()).replace('"upstreams":{', '"upstreams":{"__proto__":{"baseUrl":"https://a.example"},')) as unknown;
   const result = validateConfig(input);
   assert.ok(result.ok);
-  assert.deepEqual(Object.keys(result.config.upstreams), ['__proto__']);
+  assert.deepEqual(Object.keys(result.config.upstreams), ['__proto__', 'api']);
   assert.equal(Object.getPrototypeOf(result.config.upstreams), Object.prototype);
 });

@@ -9,12 +9,16 @@ export type Infer<S> = S extends Schema<infer T> ? T : never;
 
 export type Optional<T> = Schema<T> & { readonly optional: true };
 
+export type Defaulted<T> = Schema<T> & { readonly fallback: T };
+
 type Fields = Record<string, Schema<unknown>>;
 
+type LeftOut<S> = S extends Optional<unknown> ? (S extends Defaulted<unknown> ? false : true) : false;
+
 type ObjectOf<F extends Fields> = {
-  readonly [K in keyof F as F[K] extends Optional<unknown> ? never : K]: Infer<F[K]>;
+  readonly [K in keyof F as LeftOut<F[K]> extends true ? never : K]: Infer<F[K]>;
 } & {
-  readonly [K in keyof F as F[K] extends Optional<unknown> ? K : never]?: Infer<F[K]>;
+  readonly [K in keyof F as LeftOut<F[K]> extends true ? K : never]?: Infer<F[K]>;
 };
 
 export type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
@@ -34,9 +38,13 @@ export function object<F extends Fields>(fields: F): Schema<ObjectOf<F>> {
       let valid = true;
       const known = Object.keys(fields);
       for (const key of known) {
-        if (Object.hasOwn(value, key) || isOptional(fields[key])) continue;
-        problems.push({ path: [...path, key], message: 'is required' });
-        valid = false;
+        const schema = fields[key];
+        if (Object.hasOwn(value, key)) continue;
+        if (schema !== undefined && 'fallback' in schema) result.push([key, schema.fallback]);
+        else if (!isOptional(schema)) {
+          problems.push({ path: [...path, key], message: 'is required' });
+          valid = false;
+        }
       }
       for (const [key, entry] of Object.entries(value)) {
         const schema = Object.hasOwn(fields, key) ? fields[key] : undefined;
@@ -58,6 +66,11 @@ export function optional<T>(schema: Schema<T>): Optional<T> {
   return { ...schema, optional: true };
 }
 
+/** A field that may be left out, and then has the given value. */
+export function withDefault<T>(schema: Schema<T>, fallback: T): Defaulted<T> & Optional<T> {
+  return { ...schema, optional: true, fallback };
+}
+
 function isOptional(schema: Schema<unknown> | undefined): boolean {
   return schema !== undefined && 'optional' in schema;
 }
@@ -65,6 +78,18 @@ function isOptional(schema: Schema<unknown> | undefined): boolean {
 function unknownKeyHint(key: string, known: readonly string[], present: Record<string, unknown>): string {
   const suggestion = closest(key, known.filter((candidate) => !Object.hasOwn(present, candidate)));
   return suggestion === undefined ? `expected one of ${known.join(', ')}` : `did you mean "${suggestion}"?`;
+}
+
+export function oneOf<const T extends string>(choices: readonly T[]): Schema<T> {
+  const message = `must be one of ${choices.join(', ')}`;
+  return {
+    read(value, path, problems) {
+      if (choices.includes(value as T)) return value as T;
+      const suggestion = typeof value === 'string' ? closest(value, choices) : undefined;
+      problems.push(suggestion === undefined ? { path, message } : { path, message, hint: `did you mean "${suggestion}"?` });
+      return undefined;
+    },
+  };
 }
 
 export function literal<const T extends string | number | boolean>(expected: T): Schema<T> {

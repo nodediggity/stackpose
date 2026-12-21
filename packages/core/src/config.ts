@@ -1,5 +1,5 @@
 import type { Problem } from './problems.ts';
-import { duration, json, list, literal, object, optional, record, refine, string, type Json } from './schema.ts';
+import { duration, json, list, literal, object, oneOf, optional, record, refine, string, withDefault, type Json } from './schema.ts';
 
 export type Upstream = {
   readonly baseUrl: string;
@@ -8,10 +8,21 @@ export type Upstream = {
   readonly timeout?: number;
 };
 
+export const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'] as const;
+
+export type Method = (typeof methods)[number];
+
+export type Route = {
+  readonly path: string;
+  readonly method: Method;
+  readonly steps: { readonly [name: string]: Json };
+  readonly respond: Json;
+};
+
 export type Config = {
   readonly version: 1;
   readonly upstreams: { readonly [name: string]: Upstream };
-  readonly routes: readonly Json[];
+  readonly routes: readonly Route[];
 };
 
 export type ConfigResult = { readonly ok: true; readonly config: Config } | { readonly ok: false; readonly problems: readonly Problem[] };
@@ -36,10 +47,19 @@ const baseUrl = refine(string(), (text) => {
 
 const upstream = object({ baseUrl, headers: optional(headers), timeout: optional(duration()) });
 
+const path = refine(string(), (text) => (text.startsWith('/') ? { value: text } : { message: 'must start with "/"' }));
+
+const route = object({
+  path,
+  method: withDefault(oneOf(methods), 'GET'),
+  steps: record(json(), { atLeastOne: 'step' }),
+  respond: json(),
+});
+
 const configSchema = object({
   version: literal(1),
   upstreams: record(upstream, { atLeastOne: 'upstream' }),
-  routes: list(json(), 'route'),
+  routes: list(route, 'route'),
 });
 
 export function validateConfig(input: unknown): ConfigResult {
