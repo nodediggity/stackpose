@@ -15,6 +15,9 @@ import {
   scalar,
   string,
   withDefault,
+  type Equal,
+  type Expect,
+  type Infer,
   type Json,
   type JsonSchema,
 } from './schema.ts';
@@ -216,3 +219,6 @@ export function jsonSchema(): JsonSchema {
     description: 'Editor hints for stackpose.yaml. stackpose validate decides: it also checks the rules between fields, such as each step naming a declared upstream.',
   };
 }
+
+// The types above are written out for readers; this fails to compile if they drift from what the description reads.
+type ConfigTypeMatchesDescription = Expect<Equal<Infer<ReturnType<typeof configSchema>>, Config>>;
