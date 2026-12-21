@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping out. Stackpose runs in front of other people's APIs, holding their credentials, so it has to be small enough to read and well tested. We'd like to keep it that way: no runtime dependencies in the core or the Cloudflare adapter, and only web-standard APIs in the core.
+Thanks for helping out. stackpose runs in front of other people's APIs, holding their credentials, so it has to be small enough to read and well tested. We'd like to keep it that way: no runtime dependencies in the core or the Cloudflare adapter, and only web-standard APIs in the core.
 
 ## Set up
 
