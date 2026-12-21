@@ -8,5 +8,5 @@
     "rewriteRelativeImportExtensions": false,
     "types": ["node"]
   },
-  "include": ["."]
+  "include": [".", "../scripts"]
 }

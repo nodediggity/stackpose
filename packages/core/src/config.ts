@@ -1,6 +1,23 @@
 import type { Problem } from './problems.ts';
 import { closest } from './suggest.ts';
-import { duration, integer, json, list, literal, object, oneOf, optional, record, refine, scalar, string, withDefault, type Json } from './schema.ts';
+import {
+  describe,
+  duration,
+  integer,
+  json,
+  list,
+  literal,
+  object,
+  oneOf,
+  optional,
+  record,
+  refine,
+  scalar,
+  string,
+  withDefault,
+  type Json,
+  type JsonSchema,
+} from './schema.ts';
 
 export type Upstream = {
   readonly baseUrl: string;
@@ -50,11 +67,15 @@ export type ConfigResult = { readonly ok: true; readonly config: Config } | { re
 
 const headerName = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
-const headers = record(string({ suggestQuotes: true }), {
-  checkKey: (name) => (headerName.test(name) ? undefined : { message: 'is not a valid header name' }),
-});
+const headers = describe(
+  record(string({ suggestQuotes: true }), {
+    checkKey: (name) => (headerName.test(name) ? undefined : { message: 'is not a valid header name' }),
+    keysJson: { pattern: headerName.source },
+  }),
+  'Headers to send. Values may use ${...} references.',
+);
 
-const baseUrl = refine(string(), (text) => {
+const baseUrl = refine(string(), { pattern: '^[hH][tT][tT][pP][sS]?://[^?#]*$' }, (text) => {
   if (!URL.canParse(text)) return { message: 'must be a URL', hint: 'such as https://api.example.com/v1' };
   const url = new URL(text);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return { message: 'must use http or https' };
@@ -66,9 +87,13 @@ const baseUrl = refine(string(), (text) => {
   return { value: url.href.replace(/\/+$/, '') };
 });
 
-const upstream = object({ baseUrl, headers: optional(headers), timeout: optional(duration()) });
+const upstream = object({
+  baseUrl: describe(baseUrl, 'The URL each step\'s path is added to, with http or https and no query.'),
+  headers: optional(headers),
+  timeout: optional(describe(duration(), 'How long each attempt may take, unless a step says otherwise.')),
+});
 
-const path = refine(string(), (text) => (text.startsWith('/') ? { value: text } : { message: 'must start with "/"' }));
+const path = refine(string(), { pattern: '^/' }, (text) => (text.startsWith('/') ? { value: text } : { message: 'must start with "/"' }));
 
 function writes(method: Method): boolean {
   return method !== 'GET' && method !== 'HEAD';
@@ -88,7 +113,7 @@ function checkStepName(name: string): Omit<Problem, 'path'> | undefined {
 }
 
 function upstreamName(declared: readonly string[]) {
-  return refine(string(), (name) => {
+  return refine(string(), {}, (name) => {
     // With no upstreams declared, that is the problem to report, not every step that names one.
     if (declared.length === 0 || declared.includes(name)) return { value: name };
     const suggestion = closest(name, declared);
@@ -99,16 +124,19 @@ function upstreamName(declared: readonly string[]) {
 function step(declaredUpstreams: readonly string[]) {
   return object(
     {
-      upstream: upstreamName(declaredUpstreams),
-      path,
+      upstream: describe(upstreamName(declaredUpstreams), 'The name of an upstream to call.'),
+      path: describe(path, "Added to the upstream's baseUrl. May use ${...} references."),
       method: withDefault(oneOf(methods), 'GET'),
-      query: optional(record(scalar())),
+      query: optional(describe(record(scalar()), 'Query values. Strings may use ${...} references.')),
       headers: optional(headers),
-      body: optional(json()),
-      onError: withDefault(oneOf(errorPolicies), 'fail'),
-      default: optional(json()),
-      timeout: optional(duration()),
-      retry: withDefault(object({ attempts: withDefault(integer(0, 5), 0) }), Object.freeze({ attempts: 0 })),
+      body: optional(describe(json(), 'Sent as JSON. Not allowed with GET or HEAD.')),
+      onError: withDefault(describe(oneOf(errorPolicies), 'What happens when the step fails: fail the route, omit the step, or use default.'), 'fail'),
+      default: optional(describe(json(), 'The step\'s value when it fails, with onError: default.')),
+      timeout: optional(describe(duration(), 'How long each attempt may take.')),
+      retry: withDefault(
+        describe(object({ attempts: withDefault(integer(0, 5), 0) }), 'Extra attempts after the first, for GET and HEAD only.'),
+        Object.freeze({ attempts: 0 }),
+      ),
     },
     {
       check(read, at, problems) {
@@ -139,10 +167,17 @@ function step(declaredUpstreams: readonly string[]) {
 function configSchema(declaredUpstreams: readonly string[]) {
   const route = object(
     {
-      path,
+      path: describe(path, 'The path the app calls, such as /users/:id.'),
       method: withDefault(oneOf(methods), 'GET'),
-      steps: record(step(declaredUpstreams), { atLeastOne: 'step', checkKey: checkStepName }),
-      respond: json(),
+      steps: describe(
+        record(step(declaredUpstreams), {
+          atLeastOne: 'step',
+          checkKey: checkStepName,
+          keysJson: { pattern: stepName.source, not: { enum: [...reservedStepNames] } },
+        }),
+        'The upstream calls, by name. A step runs after the steps its ${...} references name.',
+      ),
+      respond: describe(json(), 'The response, with $path references to the steps\' results.'),
     },
     {
       check(read, at, problems) {
@@ -154,9 +189,9 @@ function configSchema(declaredUpstreams: readonly string[]) {
     },
   );
   return object({
-    version: literal(1),
-    upstreams: record(upstream, { atLeastOne: 'upstream' }),
-    routes: list(route, 'route'),
+    version: describe(literal(1), 'The format version.'),
+    upstreams: describe(record(upstream, { atLeastOne: 'upstream' }), 'The APIs that steps call, by name.'),
+    routes: describe(list(route, 'route'), 'The paths the app calls.'),
   });
 }
 
@@ -170,4 +205,14 @@ export function validateConfig(input: unknown): ConfigResult {
   const problems: Problem[] = [];
   const config = configSchema(declaredUpstreams(input)).read(input, [], problems);
   return config === undefined || problems.length > 0 ? { ok: false, problems } : { ok: true, config };
+}
+
+export function jsonSchema(): JsonSchema {
+  return {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    $id: 'https://stackpose.dev/schema/stackpose.schema.json',
+    title: 'stackpose config',
+    ...configSchema([]).json,
+    description: 'Editor hints for stackpose.yaml. stackpose validate decides: it also checks the rules between fields, such as each step naming a declared upstream.',
+  };
 }

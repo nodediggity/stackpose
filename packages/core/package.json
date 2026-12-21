@@ -11,7 +11,8 @@
       "@stackpose/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./schema.json": "./schema/stackpose.schema.json"
   },
-  "files": ["dist"]
+  "files": ["dist", "schema"]
 }

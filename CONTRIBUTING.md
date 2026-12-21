@@ -20,6 +20,8 @@ This type-checks every package and its tests with `tsc -b`, then runs the tests 
 
 `npm run build` writes each package's `dist`, which is what gets published.
 
+The editor's JSON Schema, `packages/core/schema/stackpose.schema.json`, is generated from the same description of the format as the validator. After changing the format, run `npm run schema` to write it again; a test fails until you do.
+
 ## Make a change
 
 - Write the test first. Every change to behaviour comes with a test that fails without it.
