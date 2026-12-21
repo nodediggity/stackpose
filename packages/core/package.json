@@ -1,0 +1,17 @@
+{
+  "name": "@stackpose/core",
+  "version": "0.0.0",
+  "description": "Runtime-agnostic, config-driven backend-for-frontend engine built on web-standard fetch",
+  "license": "Apache-2.0",
+  "author": "Gordon Smith",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"]
+}

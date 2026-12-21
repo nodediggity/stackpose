@@ -1,0 +1,18 @@
+{
+  "name": "@stackpose/cli",
+  "version": "0.0.0",
+  "description": "Scaffold, validate and build Stackpose projects",
+  "license": "Apache-2.0",
+  "author": "Gordon Smith",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "dependencies": { "@stackpose/core": "0.0.0" }
+}
