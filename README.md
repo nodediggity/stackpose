@@ -46,4 +46,4 @@ Building, testing and pull request guidance lives in [CONTRIBUTING.md](CONTRIBUT
 
 ## License
 
-[Apache-2.0](LICENSE). See [NOTICE](NOTICE).
+[MIT](LICENSE)

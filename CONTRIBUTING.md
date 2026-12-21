@@ -36,4 +36,4 @@ This type-checks every package and its tests with `tsc -b`, then runs the tests 
 2. Make your change, then run `npm test`.
 3. Describe what changed and how you tested it.
 
-By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
+By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE).
