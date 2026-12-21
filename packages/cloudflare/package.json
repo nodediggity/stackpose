@@ -1,7 +1,7 @@
 {
   "name": "@stackpose/cloudflare",
   "version": "0.0.0",
-  "description": "Cloudflare Workers adapter for Stackpose",
+  "description": "Cloudflare Workers adapter for stackpose",
   "license": "MIT",
   "author": "Gordon Smith",
   "type": "module",

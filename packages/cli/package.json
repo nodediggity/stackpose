@@ -1,7 +1,7 @@
 {
   "name": "@stackpose/cli",
   "version": "0.0.0",
-  "description": "Scaffold, validate and build Stackpose projects",
+  "description": "Scaffold, validate and build stackpose projects",
   "license": "MIT",
   "author": "Gordon Smith",
   "type": "module",
