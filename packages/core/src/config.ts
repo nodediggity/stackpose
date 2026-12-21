@@ -1,5 +1,6 @@
 import type { Problem } from './problems.ts';
-import { duration, json, list, literal, object, oneOf, optional, record, refine, string, withDefault, type Json } from './schema.ts';
+import { closest } from './suggest.ts';
+import { duration, json, list, literal, object, oneOf, optional, record, refine, scalar, string, withDefault, type Json } from './schema.ts';
 
 export type Upstream = {
   readonly baseUrl: string;
@@ -12,10 +13,19 @@ export const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'] as cons
 
 export type Method = (typeof methods)[number];
 
+export type Step = {
+  readonly upstream: string;
+  readonly path: string;
+  readonly method: Method;
+  readonly query?: { readonly [name: string]: string | number | boolean };
+  readonly headers?: { readonly [name: string]: string };
+  readonly body?: Json;
+};
+
 export type Route = {
   readonly path: string;
   readonly method: Method;
-  readonly steps: { readonly [name: string]: Json };
+  readonly steps: { readonly [name: string]: Step };
   readonly respond: Json;
 };
 
@@ -30,7 +40,7 @@ export type ConfigResult = { readonly ok: true; readonly config: Config } | { re
 const headerName = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 const headers = record(string({ suggestQuotes: true }), {
-  checkKey: (name) => (headerName.test(name) ? undefined : 'is not a valid header name'),
+  checkKey: (name) => (headerName.test(name) ? undefined : { message: 'is not a valid header name' }),
 });
 
 const baseUrl = refine(string(), (text) => {
@@ -49,21 +59,66 @@ const upstream = object({ baseUrl, headers: optional(headers), timeout: optional
 
 const path = refine(string(), (text) => (text.startsWith('/') ? { value: text } : { message: 'must start with "/"' }));
 
-const route = object({
-  path,
-  method: withDefault(oneOf(methods), 'GET'),
-  steps: record(json(), { atLeastOne: 'step' }),
-  respond: json(),
-});
+const stepName = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const reservedStepNames = new Set(['request', 'env']);
 
-const configSchema = object({
-  version: literal(1),
-  upstreams: record(upstream, { atLeastOne: 'upstream' }),
-  routes: list(route, 'route'),
-});
+function checkStepName(name: string): Omit<Problem, 'path'> | undefined {
+  if (!stepName.test(name)) return { message: 'is not a valid step name', hint: 'use letters, digits and _, starting with a letter or _' };
+  if (reservedStepNames.has(name)) return { message: 'is a reserved name', hint: '${request} and ${env} mean the incoming request and the environment' };
+  return undefined;
+}
+
+function upstreamName(declared: readonly string[]) {
+  return refine(string(), (name) => {
+    // With no upstreams declared, that is the problem to report, not every step that names one.
+    if (declared.length === 0 || declared.includes(name)) return { value: name };
+    const suggestion = closest(name, declared);
+    return { message: 'must name an upstream', hint: suggestion === undefined ? `expected one of ${declared.join(', ')}` : `did you mean "${suggestion}"?` };
+  });
+}
+
+function step(declaredUpstreams: readonly string[]) {
+  return object(
+    {
+      upstream: upstreamName(declaredUpstreams),
+      path,
+      method: withDefault(oneOf(methods), 'GET'),
+      query: optional(record(scalar())),
+      headers: optional(headers),
+      body: optional(json()),
+    },
+    {
+      check(read, at, problems) {
+        if (read.body !== undefined && (read.method === 'GET' || read.method === 'HEAD')) {
+          problems.push({ path: [...at, 'body'], message: `can't be sent with ${read.method}` });
+        }
+      },
+    },
+  );
+}
+
+function configSchema(declaredUpstreams: readonly string[]) {
+  const route = object({
+    path,
+    method: withDefault(oneOf(methods), 'GET'),
+    steps: record(step(declaredUpstreams), { atLeastOne: 'step', checkKey: checkStepName }),
+    respond: json(),
+  });
+  return object({
+    version: literal(1),
+    upstreams: record(upstream, { atLeastOne: 'upstream' }),
+    routes: list(route, 'route'),
+  });
+}
+
+function declaredUpstreams(input: unknown): readonly string[] {
+  if (typeof input !== 'object' || input === null || !Object.hasOwn(input, 'upstreams')) return [];
+  const upstreams = (input as { upstreams: unknown }).upstreams;
+  return typeof upstreams === 'object' && upstreams !== null && !Array.isArray(upstreams) ? Object.keys(upstreams) : [];
+}
 
 export function validateConfig(input: unknown): ConfigResult {
   const problems: Problem[] = [];
-  const config = configSchema.read(input, [], problems);
+  const config = configSchema(declaredUpstreams(input)).read(input, [], problems);
   return config === undefined || problems.length > 0 ? { ok: false, problems } : { ok: true, config };
 }
