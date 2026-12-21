@@ -3,15 +3,15 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
 const packagesFolder = join(import.meta.dirname, '..', 'packages');
 
-function runtimeDependencies(packageFolder: string): string[] {
-  const manifest = JSON.parse(readFileSync(join(packagesFolder, packageFolder, 'package.json'), 'utf8')) as {
-    dependencies?: Record<string, string>;
-  };
-  return Object.keys(manifest.dependencies ?? {});
+function manifest(packageFolder: string): { name: string; dependencies?: Record<string, string> } {
+  return JSON.parse(readFileSync(join(packagesFolder, packageFolder, 'package.json'), 'utf8'));
 }
+
+const runtimeDependencies = (packageFolder: string) => Object.keys(manifest(packageFolder).dependencies ?? {});
 
 test('the core has no runtime dependencies', () => {
   assert.deepEqual(runtimeDependencies('core'), []);
@@ -38,3 +38,11 @@ test('the core imports no Node modules', () => {
     .map(({ file, name }) => `${file}: ${name}`);
   assert.deepEqual(nodeImports, []);
 });
+
+for (const packageFolder of ['core', 'cloudflare', 'cli']) {
+  test(`@stackpose/${packageFolder} resolves to its source in development`, async () => {
+    const { name } = manifest(packageFolder);
+    assert.equal(import.meta.resolve(name), pathToFileURL(join(packagesFolder, packageFolder, 'src', 'index.ts')).href);
+    await import(name);
+  });
+}
