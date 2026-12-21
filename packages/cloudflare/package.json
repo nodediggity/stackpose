@@ -2,7 +2,7 @@
   "name": "@stackpose/cloudflare",
   "version": "0.0.0",
   "description": "Cloudflare Workers adapter for Stackpose",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "author": "Gordon Smith",
   "type": "module",
   "engines": { "node": ">=22.18" },
