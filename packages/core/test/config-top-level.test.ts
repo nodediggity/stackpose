@@ -78,7 +78,7 @@ test('missing keys come first, then problems in the order the keys are written',
 });
 
 test("keys named like JavaScript's built-ins are unknown keys, not a crash", () => {
-  const input = JSON.parse('{"version":1,"upstreams":{"api":{}},"routes":[{}],"toString":1,"__proto__":{"version":1}}') as unknown;
+  const input = JSON.parse('{"version":1,"upstreams":{"api":{"baseUrl":"https://a.example"}},"routes":[{}],"toString":1,"__proto__":{"version":1}}') as unknown;
   assert.deepEqual(problemsOf(input), [
     { path: ['toString'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes' },
     { path: ['__proto__'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes' },

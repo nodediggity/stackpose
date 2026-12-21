@@ -7,7 +7,15 @@ export type Schema<T> = {
 
 export type Infer<S> = S extends Schema<infer T> ? T : never;
 
+export type Optional<T> = Schema<T> & { readonly optional: true };
+
 type Fields = Record<string, Schema<unknown>>;
+
+type ObjectOf<F extends Fields> = {
+  readonly [K in keyof F as F[K] extends Optional<unknown> ? never : K]: Infer<F[K]>;
+} & {
+  readonly [K in keyof F as F[K] extends Optional<unknown> ? K : never]?: Infer<F[K]>;
+};
 
 export type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
 
@@ -15,7 +23,7 @@ function isMap(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function object<F extends Fields>(fields: F): Schema<{ readonly [K in keyof F]: Infer<F[K]> }> {
+export function object<F extends Fields>(fields: F): Schema<ObjectOf<F>> {
   return {
     read(value, path, problems) {
       if (!isMap(value)) {
@@ -26,7 +34,7 @@ export function object<F extends Fields>(fields: F): Schema<{ readonly [K in key
       let valid = true;
       const known = Object.keys(fields);
       for (const key of known) {
-        if (Object.hasOwn(value, key)) continue;
+        if (Object.hasOwn(value, key) || isOptional(fields[key])) continue;
         problems.push({ path: [...path, key], message: 'is required' });
         valid = false;
       }
@@ -41,9 +49,17 @@ export function object<F extends Fields>(fields: F): Schema<{ readonly [K in key
         if (read === undefined) valid = false;
         else result.push([key, read]);
       }
-      return valid ? (Object.freeze(Object.fromEntries(result)) as { readonly [K in keyof F]: Infer<F[K]> }) : undefined;
+      return valid ? (Object.freeze(Object.fromEntries(result)) as ObjectOf<F>) : undefined;
     },
   };
+}
+
+export function optional<T>(schema: Schema<T>): Optional<T> {
+  return { ...schema, optional: true };
+}
+
+function isOptional(schema: Schema<unknown> | undefined): boolean {
+  return schema !== undefined && 'optional' in schema;
 }
 
 function unknownKeyHint(key: string, known: readonly string[], present: Record<string, unknown>): string {
@@ -61,7 +77,14 @@ export function literal<const T extends string | number | boolean>(expected: T):
   };
 }
 
-export function record<T>(item: Schema<T>, noun: string): Schema<{ readonly [name: string]: T }> {
+type RecordOptions = {
+  /** Names what the map holds, when it needs at least one. */
+  readonly atLeastOne?: string;
+  /** Returns a problem's message for a key that isn't allowed. */
+  readonly checkKey?: (key: string) => string | undefined;
+};
+
+export function record<T>(item: Schema<T>, options: RecordOptions = {}): Schema<{ readonly [name: string]: T }> {
   return {
     read(value, path, problems) {
       if (!isMap(value)) {
@@ -69,13 +92,19 @@ export function record<T>(item: Schema<T>, noun: string): Schema<{ readonly [nam
         return undefined;
       }
       const entries = Object.entries(value);
-      if (entries.length === 0) {
-        problems.push({ path, message: `needs at least one ${noun}` });
+      if (entries.length === 0 && options.atLeastOne !== undefined) {
+        problems.push({ path, message: `needs at least one ${options.atLeastOne}` });
         return undefined;
       }
       const result: [string, T][] = [];
       let valid = true;
       for (const [key, entry] of entries) {
+        const keyProblem = options.checkKey?.(key);
+        if (keyProblem !== undefined) {
+          problems.push({ path: [...path, key], message: keyProblem });
+          valid = false;
+          continue;
+        }
         const read = item.read(entry, [...path, key], problems);
         if (read === undefined) valid = false;
         else result.push([key, read]);
@@ -104,6 +133,32 @@ export function list<T>(item: Schema<T>, noun: string): Schema<readonly T[]> {
         else result.push(read);
       });
       return valid ? Object.freeze(result) : undefined;
+    },
+  };
+}
+
+/** With `suggestQuotes`, a number or boolean gets a hint to quote it, for values YAML reads as numbers, such as 2. */
+export function string(options: { readonly suggestQuotes?: boolean } = {}): Schema<string> {
+  return {
+    read(value, path, problems) {
+      if (typeof value === 'string') return value;
+      const quotable = options.suggestQuotes === true && (typeof value === 'number' || typeof value === 'boolean');
+      problems.push(quotable ? { path, message: 'must be a string', hint: `put it in quotes: "${String(value)}"` } : { path, message: 'must be a string' });
+      return undefined;
+    },
+  };
+}
+
+/** Reads a string, then checks or changes it, returning a problem or the new value. */
+export function refine<T>(schema: Schema<string>, refinement: (value: string) => { readonly value: T } | Omit<Problem, 'path'>): Schema<T> {
+  return {
+    read(value, path, problems) {
+      const text = schema.read(value, path, problems);
+      if (text === undefined) return undefined;
+      const refined = refinement(text);
+      if ('value' in refined) return refined.value;
+      problems.push({ path, ...refined });
+      return undefined;
     },
   };
 }
