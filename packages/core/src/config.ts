@@ -70,6 +70,14 @@ const upstream = object({ baseUrl, headers: optional(headers), timeout: optional
 
 const path = refine(string(), (text) => (text.startsWith('/') ? { value: text } : { message: 'must start with "/"' }));
 
+function writes(method: Method): boolean {
+  return method !== 'GET' && method !== 'HEAD';
+}
+
+function listed(names: readonly string[]): string {
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
+
 const stepName = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const reservedStepNames = new Set(['request', 'env']);
 
@@ -113,6 +121,12 @@ function step(declaredUpstreams: readonly string[]) {
         if (read.onError !== 'default' && read.default !== undefined) {
           problems.push({ path: [...at, 'default'], message: 'only applies with onError: default' });
         }
+        if (writes(read.method) && read.retry.attempts > 0) {
+          problems.push({ path: [...at, 'retry'], message: `can't be used with ${read.method}`, hint: 'a write is never retried, so it never happens twice' });
+        }
+        if (writes(read.method) && read.onError !== 'fail') {
+          problems.push({ path: [...at, 'onError'], message: `must be fail with ${read.method}`, hint: 'the app must hear when a write fails' });
+        }
       },
       hints: {
         retries: (value) => `use "retry: { attempts: ${typeof value === 'number' ? value : 'n'} }"`,
@@ -123,12 +137,22 @@ function step(declaredUpstreams: readonly string[]) {
 }
 
 function configSchema(declaredUpstreams: readonly string[]) {
-  const route = object({
-    path,
-    method: withDefault(oneOf(methods), 'GET'),
-    steps: record(step(declaredUpstreams), { atLeastOne: 'step', checkKey: checkStepName }),
-    respond: json(),
-  });
+  const route = object(
+    {
+      path,
+      method: withDefault(oneOf(methods), 'GET'),
+      steps: record(step(declaredUpstreams), { atLeastOne: 'step', checkKey: checkStepName }),
+      respond: json(),
+    },
+    {
+      check(read, at, problems) {
+        const writing = Object.entries(read.steps).filter(([, step]) => writes(step.method)).map(([name]) => name);
+        if (writing.length > 1) {
+          problems.push({ path: [...at, 'steps'], message: 'can have only one step that writes', hint: `${listed(writing)} use POST, PUT, PATCH or DELETE` });
+        }
+      },
+    },
+  );
   return object({
     version: literal(1),
     upstreams: record(upstream, { atLeastOne: 'upstream' }),
