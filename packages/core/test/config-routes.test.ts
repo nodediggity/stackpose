@@ -72,3 +72,21 @@ test('an unknown key in a route is a problem', () => {
     { path: at('response'), message: 'is not a known key', hint: 'expected one of path, method, steps, respond' },
   ]);
 });
+
+test('respond may be built from maps without a prototype, as some parsers make them', () => {
+  const respond = Object.assign(Object.create(null) as object, { name: '$user.name' });
+  assert.deepEqual({ ...(acceptedRoute({ respond }).respond as object) }, { name: '$user.name' });
+});
+
+test('a respond that refers to itself, as a YAML alias can, is a problem, not a crash', () => {
+  const respond: Record<string, unknown> = { name: '$user.name' };
+  respond.self = { again: respond };
+  assert.deepEqual(problemsOf(withRoute({ respond })), [
+    { path: at('respond'), message: 'must be JSON: text, numbers, true, false, null, lists and maps' },
+  ]);
+});
+
+test('a respond that uses the same value twice, as a YAML alias can, is fine', () => {
+  const shared = { id: '$user.id' };
+  assert.deepEqual(acceptedRoute({ respond: { owner: shared, author: shared } }).respond, { owner: shared, author: shared });
+});

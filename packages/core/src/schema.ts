@@ -306,26 +306,27 @@ export function json(): Schema<Json> {
   };
 }
 
-function frozenJson(value: unknown): Json | undefined {
+function frozenJson(value: unknown, inside: ReadonlySet<object> = new Set()): Json | undefined {
   if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value !== 'object' || inside.has(value)) return undefined;
+  const within = new Set(inside).add(value);
   if (Array.isArray(value)) {
     const items: Json[] = [];
     for (const item of value as unknown[]) {
-      const copy = frozenJson(item);
+      const copy = frozenJson(item, within);
       if (copy === undefined) return undefined;
       items.push(copy);
     }
     return Object.freeze(items);
   }
-  if (isMap(value) && Object.getPrototypeOf(value) === Object.prototype) {
-    const entries: [string, Json][] = [];
-    for (const [key, item] of Object.entries(value)) {
-      const copy = frozenJson(item);
-      if (copy === undefined) return undefined;
-      entries.push([key, copy]);
-    }
-    return Object.freeze(Object.fromEntries(entries));
+  const prototype: unknown = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return undefined;
+  const entries: [string, Json][] = [];
+  for (const [key, item] of Object.entries(value)) {
+    const copy = frozenJson(item, within);
+    if (copy === undefined) return undefined;
+    entries.push([key, copy]);
   }
-  return undefined;
+  return Object.freeze(Object.fromEntries(entries));
 }
