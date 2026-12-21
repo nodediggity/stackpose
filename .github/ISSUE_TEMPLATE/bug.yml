@@ -1,0 +1,49 @@
+name: Bug report
+description: stackpose rejects a valid config, returns the wrong response, or stops working.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Title the issue as a plain sentence saying what goes wrong, such as "A step that times out is retried after the route's budget".
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what stackpose did instead. Include the response's status, body and `Server-Timing` header if you have them.
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: The smallest stackpose.yaml that shows it
+      description: Remove secrets and real hostnames.
+      render: yaml
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce it
+      placeholder: |
+        1. stackpose build
+        2. wrangler dev
+        3. curl localhost:8787/…
+  - type: input
+    id: stackpose
+    attributes:
+      label: stackpose version or commit
+      placeholder: 1.0.0, or the output of git rev-parse --short HEAD
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Node and Wrangler
+      description: The output of `node --version` and `npx wrangler --version`, and whether it happens under `wrangler dev`, deployed, or both.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Anything else
+      description: Error messages, the Worker's logs, or what `stackpose validate` prints.
