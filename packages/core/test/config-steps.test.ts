@@ -98,6 +98,48 @@ test('a body is any JSON value, but not with GET or HEAD', () => {
 
 test('an unknown key in a step is a problem', () => {
   assert.deepEqual(problemsOf(withStep({ upstrem: 'api' })), [
-    { path: at('upstrem'), message: 'is not a known key', hint: 'expected one of upstream, path, method, query, headers, body' },
+    { path: at('upstrem'), message: 'is not a known key', hint: 'expected one of upstream, path, method, query, headers, body, onError, default, timeout, retry' },
+  ]);
+});
+
+test('onError is fail, omit or default, and defaults to fail', () => {
+  assert.equal(acceptedStep({}).onError, 'fail');
+  assert.equal(acceptedStep({ onError: 'omit' }).onError, 'omit');
+  assert.deepEqual(problemsOf(withStep({ onError: 'ignore' })), [{ path: at('onError'), message: 'must be one of fail, omit, default' }]);
+});
+
+test('default is required with onError: default, and may be any JSON value', () => {
+  assert.deepEqual(acceptedStep({ onError: 'default', default: [] }).default, []);
+  assert.equal(acceptedStep({ onError: 'default', default: null }).default, null);
+  assert.deepEqual(problemsOf(withStep({ onError: 'default' })), [{ path: at('default'), message: 'is required with onError: default' }]);
+});
+
+test('default without onError: default is a problem, since it would do nothing', () => {
+  assert.deepEqual(problemsOf(withStep({ default: [] })), [{ path: at('default'), message: 'only applies with onError: default' }]);
+  assert.deepEqual(problemsOf(withStep({ onError: 'omit', default: [] })), [{ path: at('default'), message: 'only applies with onError: default' }]);
+});
+
+test('a step timeout is a duration', () => {
+  assert.equal(acceptedStep({ timeout: '800ms' }).timeout, 800);
+  assert.equal(acceptedStep({}).timeout, undefined);
+  assert.deepEqual(problemsOf(withStep({ timeout: 'soon' })), [
+    { path: at('timeout'), message: 'must be a duration of at least 1ms', hint: 'try "800ms" or "2s"' },
+  ]);
+});
+
+test('retry attempts are a whole number from 0 to 5, and default to 0', () => {
+  assert.deepEqual(acceptedStep({}).retry, { attempts: 0 });
+  assert.deepEqual(acceptedStep({ retry: { attempts: 5 } }).retry, { attempts: 5 });
+  assert.deepEqual(acceptedStep({ retry: {} }).retry, { attempts: 0 });
+  for (const attempts of [-1, 6, 1.5, '2']) {
+    assert.deepEqual(problemsOf(withStep({ retry: { attempts } })), [{ path: at('retry', 'attempts'), message: 'must be a whole number from 0 to 5' }], String(attempts));
+  }
+  assert.deepEqual(problemsOf(withStep({ retry: 2 })), [{ path: at('retry'), message: 'must be a map' }]);
+});
+
+test("the design's retries and needs get their own hints", () => {
+  assert.deepEqual(problemsOf(withStep({ retries: 2, needs: ['user'] })), [
+    { path: at('retries'), message: 'is not a known key', hint: 'use "retry: { attempts: 2 }"' },
+    { path: at('needs'), message: 'is not a known key', hint: 'steps run after the steps their ${...} references name, so needs is not used' },
   ]);
 });

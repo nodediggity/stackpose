@@ -30,6 +30,8 @@ function isMap(value: unknown): value is Record<string, unknown> {
 type ObjectOptions<T> = {
   /** Checks rules between fields, once every field has been read. */
   readonly check?: (value: T, path: Path, problems: Problem[]) => void;
+  /** Hints for unknown keys that people are likely to write, given the value written. */
+  readonly hints?: { readonly [key: string]: (value: unknown) => string };
 };
 
 export function object<F extends Fields>(fields: F, options: ObjectOptions<ObjectOf<F>> = {}): Schema<ObjectOf<F>> {
@@ -54,7 +56,8 @@ export function object<F extends Fields>(fields: F, options: ObjectOptions<Objec
       for (const [key, entry] of Object.entries(value)) {
         const schema = Object.hasOwn(fields, key) ? fields[key] : undefined;
         if (schema === undefined) {
-          problems.push({ path: [...path, key], message: 'is not a known key', hint: unknownKeyHint(key, known, value) });
+          const hint = Object.hasOwn(options.hints ?? {}, key) ? options.hints?.[key]?.(entry) : undefined;
+          problems.push({ path: [...path, key], message: 'is not a known key', hint: hint ?? unknownKeyHint(key, known, value) });
           valid = false;
           continue;
         }
@@ -221,6 +224,16 @@ function durationFromText(text: string): number | undefined {
   const fractionMilliseconds = Number(fraction || '0') * factor;
   if (fractionMilliseconds % scale !== 0) return undefined;
   return Number(whole) * factor + fractionMilliseconds / scale;
+}
+
+export function integer(minimum: number, maximum: number): Schema<number> {
+  return {
+    read(value, path, problems) {
+      if (Number.isInteger(value) && (value as number) >= minimum && (value as number) <= maximum) return value as number;
+      problems.push({ path, message: `must be a whole number from ${minimum} to ${maximum}` });
+      return undefined;
+    },
+  };
 }
 
 export function scalar(): Schema<string | number | boolean> {
