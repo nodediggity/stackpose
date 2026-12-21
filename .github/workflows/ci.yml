@@ -34,9 +34,9 @@ jobs:
       - run: npm ci
       - run: npm test
 
-  # The one check to require in branch protection, whatever the matrix becomes.
+  # The one check the main ruleset requires, whatever the matrix becomes.
   test:
-    name: Test
+    name: test
     needs: build-and-test
     if: always()
     runs-on: ubuntu-latest
