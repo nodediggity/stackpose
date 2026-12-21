@@ -11,6 +11,11 @@ export type Schema<T> = {
 
 export type Infer<S> = S extends Schema<infer T> ? T : never;
 
+/** True only when A and B are the same type, readonly and optional markers included. */
+export type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+
+export type Expect<T extends true> = T;
+
 export type Optional<T> = Schema<T> & { readonly optional: true };
 
 export type Defaulted<T> = Schema<T> & { readonly fallback: T };
@@ -19,11 +24,15 @@ type Fields = Record<string, Schema<unknown>>;
 
 type LeftOut<S> = S extends Optional<unknown> ? (S extends Defaulted<unknown> ? false : true) : false;
 
-type ObjectOf<F extends Fields> = {
-  readonly [K in keyof F as LeftOut<F[K]> extends true ? never : K]: Infer<F[K]>;
-} & {
-  readonly [K in keyof F as LeftOut<F[K]> extends true ? K : never]?: Infer<F[K]>;
-};
+type Flatten<T> = { [K in keyof T]: T[K] } & {};
+
+type ObjectOf<F extends Fields> = Flatten<
+  {
+    readonly [K in keyof F as LeftOut<F[K]> extends true ? never : K]: Infer<F[K]>;
+  } & {
+    readonly [K in keyof F as LeftOut<F[K]> extends true ? K : never]?: Infer<F[K]>;
+  }
+>;
 
 export type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
 
