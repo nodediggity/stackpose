@@ -1,0 +1,39 @@
+# Contributing
+
+Thanks for helping out. Stackpose runs in front of other people's APIs, holding their credentials, so it has to be small enough to read and well tested. We'd like to keep it that way: no runtime dependencies in the core or the Cloudflare adapter, and only web-standard APIs in the core.
+
+## Set up
+
+You need Node 22.18 or later.
+
+```sh
+npm ci
+```
+
+## Build and test
+
+```sh
+npm test
+```
+
+This type-checks every package and its tests with `tsc -b`, then runs the tests with `node --test`. Tests run from the TypeScript source, with no build first: each package's `development` export points at its `src`. It must pass with no warnings. CI runs the same command for every pull request on Node 22.18 and 26.
+
+`npm run build` writes each package's `dist`, which is what gets published.
+
+## Make a change
+
+- Write the test first. Every change to behaviour comes with a test that fails without it.
+- Tests must not depend on time passing. Inject the clock or timer instead of sleeping.
+- Use only syntax Node can strip: no enums, namespaces or parameter properties. The type-check enforces this.
+- Import relative files with their `.ts` extension.
+- The core may not use Node's modules or any runtime dependency, and the Cloudflare adapter may depend only on the core. Tests in `test/architecture.test.ts` enforce both. A new runtime dependency anywhere needs a good reason, stated in the pull request.
+- Keep code comments few: only a reason or contract the code can't show.
+- Match the style of the code around your change.
+
+## Pull requests
+
+1. Fork and create a branch from `main`.
+2. Make your change, then run `npm test`.
+3. Describe what changed and how you tested it.
+
+By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
