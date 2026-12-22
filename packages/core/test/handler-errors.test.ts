@@ -86,3 +86,59 @@ test("a request the app abandons stops its steps and is answered 499, which no a
   await expectError(await responding, 499, { code: 'cancelled', message: 'the request was cancelled' });
   assert.equal(upstream.call('/me').aborted, true);
 });
+
+test('a request the app abandons while its body is being read is answered 499, not 400', async () => {
+  const { upstream, handle } = handler({ user: { upstream: 'api', path: '/me' } });
+  const app = new AbortController();
+  let sending!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({ start: (controller) => void (sending = controller) });
+  const request = new Request('https://bff.example.com/home', {
+    method: 'POST',
+    body,
+    duplex: 'half',
+    headers: { 'content-type': 'application/json' },
+    signal: app.signal,
+  } as RequestInit);
+  const responding = handle(request, { env });
+  sending.enqueue(new TextEncoder().encode('{"half":'));
+  await settle();
+  app.abort();
+
+  await expectError(await responding, 499, { code: 'cancelled', message: 'the request was cancelled' });
+  assert.equal(upstream.calls.length, 0);
+});
+
+test('a request already abandoned is answered 499 without waiting for its body', async () => {
+  const { handle } = handler({ user: { upstream: 'api', path: '/me' } });
+  const body = new ReadableStream<Uint8Array>({});
+  const request = new Request('https://bff.example.com/home', {
+    method: 'POST',
+    body,
+    duplex: 'half',
+    headers: { 'content-type': 'application/json' },
+    signal: AbortSignal.abort(),
+  } as RequestInit);
+
+  await expectError(await handle(request, { env }), 499, { code: 'cancelled', message: 'the request was cancelled' });
+});
+
+test("an answered request leaves no listener on the request's signal", async () => {
+  const { upstream, handle } = handler({ user: { upstream: 'api', path: '/me' } });
+  const request = post('{"a":1}');
+  let listening = 0;
+  const add = request.signal.addEventListener.bind(request.signal);
+  const remove = request.signal.removeEventListener.bind(request.signal);
+  request.signal.addEventListener = ((type: string, listener: EventListener) => {
+    listening += 1;
+    add(type, listener);
+  }) as typeof request.signal.addEventListener;
+  request.signal.removeEventListener = ((type: string, listener: EventListener) => {
+    listening -= 1;
+    remove(type, listener);
+  }) as typeof request.signal.removeEventListener;
+  const responding = handle(request, { env });
+  await settle();
+  upstream.call('/me').answer(200, {});
+  assert.equal((await responding).status, 200);
+  assert.equal(listening, 0);
+});
