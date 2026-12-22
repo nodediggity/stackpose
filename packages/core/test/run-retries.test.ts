@@ -122,3 +122,13 @@ test('a step waiting to retry stops when the route fails', async () => {
     ['/me', '/feed'],
   );
 });
+
+test("a response over 5 MB isn't retried, and onError still decides", async () => {
+  const config = routeConfig({ user: { upstream: 'api', path: '/me', retry: { attempts: 3 }, onError: 'omit' } });
+  const upstream = fakeUpstream();
+  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock: fakeClock(), random: noWait });
+  await settle();
+  upstream.calls[0]!.reply(new Response('[]', { headers: { 'content-type': 'application/json', 'content-length': '5000001' } }));
+  assert.deepEqual(outcome(await running), { ok: true, results: { user: undefined }, partial: [] });
+  assert.equal(upstream.calls.length, 1);
+});

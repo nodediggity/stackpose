@@ -1,6 +1,9 @@
 /** The most a request's body may hold: 1 MB. */
 export const defaultRequestBytes = 1_000_000;
 
+/** The most an upstream's response body may hold: 5 MB. */
+export const defaultUpstreamBytes = 5_000_000;
+
 export type LimitedRead = { readonly ok: true; readonly text: string } | { readonly ok: false };
 
 /**
@@ -30,4 +33,9 @@ export async function readLimited(message: Request | Response, limit: number): P
     }
     text += decoder.decode(value, { stream: true });
   }
+}
+
+/** A byte count as whole megabytes when it is one, such as `1 MB`, else in bytes. */
+export function megabytes(bytes: number): string {
+  return bytes % 1_000_000 === 0 ? `${bytes / 1_000_000} MB` : `${bytes} bytes`;
 }

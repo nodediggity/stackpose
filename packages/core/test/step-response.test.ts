@@ -44,3 +44,44 @@ test("a body that can't be read fails the step", async () => {
     error: { code: 'upstream_invalid_response', message: "the upstream's response couldn't be read", status: 200 },
   });
 });
+
+const tooLarge = { ok: false, error: { code: 'upstream_too_large', message: "the upstream's response is over 5 MB", status: 200 } };
+
+/** A body sent in chunks, recording how many were pulled and whether it was cancelled. */
+function streamed(chunk: string, chunks: number, headers: Record<string, string> = {}) {
+  const seen = { pulled: 0, cancelled: false };
+  const bytes = new TextEncoder().encode(chunk);
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        if (seen.pulled === chunks) return controller.close();
+        seen.pulled += 1;
+        controller.enqueue(bytes);
+      },
+      cancel() {
+        seen.cancelled = true;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return { response: new Response(body, { headers: { 'content-type': 'application/json', ...headers } }), seen };
+}
+
+test('a response whose content-length is over 5 MB fails the step before any of it is read', async () => {
+  const { response, seen } = streamed(' ', 10, { 'content-length': '5000001' });
+  assert.deepEqual(await readResponse(response), tooLarge);
+  assert.equal(seen.pulled, 0);
+  assert.equal(seen.cancelled, true);
+});
+
+test('a response with no length is counted as it arrives, and reading stops once it passes 5 MB', async () => {
+  const { response, seen } = streamed(' '.repeat(65_536), 10_000);
+  assert.deepEqual(await readResponse(response), tooLarge);
+  assert.ok(seen.pulled <= 77, `pulled ${seen.pulled} chunks`);
+  assert.equal(seen.cancelled, true);
+});
+
+test('a response of exactly 5 MB is read', async () => {
+  const read = await readResponse(json(`"${'a'.repeat(4_999_998)}"`));
+  assert.deepEqual(read, { ok: true, value: 'a'.repeat(4_999_998) });
+});

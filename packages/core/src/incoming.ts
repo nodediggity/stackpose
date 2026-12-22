@@ -1,4 +1,4 @@
-import { defaultRequestBytes, readLimited } from './limits.ts';
+import { defaultRequestBytes, megabytes, readLimited } from './limits.ts';
 import { isJson } from './response.ts';
 
 /** What templates and `respond` read as `request`. */
@@ -46,9 +46,4 @@ export async function readRequest(
     return { ok: false, error: { code: 'invalid_json', message: "the request's body is not valid JSON" } };
   }
   return { ok: true, value: { ...value, body } };
-}
-
-/** A byte count as whole megabytes when it is one, such as `1 MB`, else in bytes. */
-export function megabytes(bytes: number): string {
-  return bytes % 1_000_000 === 0 ? `${bytes / 1_000_000} MB` : `${bytes} bytes`;
 }
