@@ -63,14 +63,15 @@ export type PartialStep = { readonly step: string; readonly code: StepErrorCode;
 
 /**
  * How a step that ran went: when it started, counted from the start of the route, how long it took over every attempt
- * and retry wait, and how it ended. A step whose request couldn't be built ran with no attempts.
+ * and retry wait, and how it ended. A step whose request couldn't be built ran with no attempts. A step still running
+ * when the route ended is `stopped`, with its time until then.
  */
 export type StepReport = {
   readonly step: string;
   readonly startMs: number;
   readonly durationMs: number;
   readonly attempts: number;
-  readonly outcome: 'ok' | 'failed';
+  readonly outcome: 'ok' | 'failed' | 'stopped';
   readonly code?: StepErrorCode;
   readonly status?: number;
 };
@@ -107,7 +108,23 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
   const began = clock.now();
   const deadline = began + budget;
   const reports = new Map<string, StepReport>();
-  const report = () => Object.keys(route.steps).flatMap((name) => reports.get(name) ?? []);
+  /** Steps that began their call: when each started, and how many attempts it has begun. A finished step's report wins. */
+  const calling = new Map<string, { readonly startedAt: number; readonly progress: { attempts: number } }>();
+  /** The report as the route ends, with the steps still running as stopped. Frozen, so nothing finishing later changes it. */
+  const report = (): readonly StepReport[] => {
+    const now = clock.now();
+    return Object.freeze(
+      Object.keys(route.steps).flatMap((name) => {
+        const done = reports.get(name);
+        if (done !== undefined) return [Object.freeze(done)];
+        const still = calling.get(name);
+        if (still === undefined) return [];
+        const { startedAt, progress } = still;
+        const stopped: StepReport = { step: name, startMs: startedAt - began, durationMs: now - startedAt, attempts: progress.attempts, outcome: 'stopped' };
+        return [Object.freeze(stopped)];
+      }),
+    );
+  };
 
   const run = (name: string): Promise<void> => {
     let running = started.get(name);
@@ -126,8 +143,10 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
     if (failure === undefined) {
       const values = { ...Object.fromEntries(results), request: input.request, env: input.env };
       const startedAt = clock.now();
-      const { read, attempts } = await call(config, step, values, options, controller.signal, deadline);
-      const timing = { step: name, startMs: startedAt - began, durationMs: clock.now() - startedAt, attempts };
+      const progress = { attempts: 0 };
+      calling.set(name, { startedAt, progress });
+      const read = await call(config, step, values, options, controller.signal, deadline, progress);
+      const timing = { step: name, startMs: startedAt - began, durationMs: clock.now() - startedAt, attempts: progress.attempts };
       if (read.ok) {
         reports.set(name, { ...timing, outcome: 'ok' });
         return void results.set(name, read.value);
@@ -194,19 +213,20 @@ async function call(
   options: RunOptions,
   signal: AbortSignal,
   deadline: number,
-): Promise<{ readonly read: StepRead; readonly attempts: number }> {
+  progress: { attempts: number },
+): Promise<StepRead> {
   const built = stepRequest(config, step, values);
-  if (!built.ok) return { read: { ok: false, error: { code: 'missing_value', message: built.error } }, attempts: 0 };
+  if (!built.ok) return { ok: false, error: { code: 'missing_value', message: built.error } };
   const clock = options.clock ?? platformClock;
   const timeout = step.timeout ?? config.upstreams[step.upstream]?.timeout ?? defaultStepTimeout;
   for (let retry = 0; ; retry += 1) {
+    progress.attempts = retry + 1;
     const read = await attempt(built.value, timeout, options.fetch, clock, signal);
-    const done = { read, attempts: retry + 1 };
-    if (read.ok || retry >= step.retry.attempts || !retryable(read.error)) return done;
+    if (read.ok || retry >= step.retry.attempts || !retryable(read.error)) return read;
     const pause = (options.random ?? Math.random)() * retryBackoff * 2 ** retry;
-    if (clock.now() + pause + timeout > deadline) return done;
+    if (clock.now() + pause + timeout > deadline) return read;
     await clock.wait(pause, signal);
-    if (signal.aborted) return done;
+    if (signal.aborted) return read;
   }
 }
 
