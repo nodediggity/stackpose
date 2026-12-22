@@ -72,3 +72,81 @@ test('respond and default are not read as templates', () => {
   });
   assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.problems));
 });
+
+function inRoute(route: Record<string, unknown>): Record<string, unknown> {
+  return { ...minimal(), routes: [{ path: '/home', respond: null, ...route }] };
+}
+
+test('a step may read the route parameters, query, headers and body of the request', () => {
+  const result = validateConfig(
+    inRoute({
+      path: '/users/:id/posts/:slug',
+      method: 'POST',
+      steps: {
+        save: {
+          upstream: 'api',
+          method: 'POST',
+          path: '/users/${request.params.id}/${request.params.slug}',
+          query: { lang: '${request.query.lang}' },
+          headers: { authorization: '${request.headers.authorization}', 'x-key': '${env.API_KEY}' },
+          body: { post: '${request.body}', title: '${request.body.post.title}' },
+        },
+      },
+    }),
+  );
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.problems));
+});
+
+test('a route parameter must be in the route\'s path, and the hint lists the ones there', () => {
+  const step = (path: string) => ({ user: { upstream: 'api', path } });
+  assert.deepEqual(problemsOf(inRoute({ path: '/users/:userId', steps: step('/users/${request.params.id}') })), [
+    { path: at('user', 'path'), message: "${request.params.id} needs :id in the route's path", hint: "the route's parameters are userId" },
+  ]);
+  assert.deepEqual(problemsOf(inRoute({ path: '/home', steps: step('/users/${request.params.id}') })), [
+    { path: at('user', 'path'), message: "${request.params.id} needs :id in the route's path", hint: 'the route\'s path, /home, has no parameters' },
+  ]);
+});
+
+test('a reference to the request must name a part of it, and then one name', () => {
+  const hint = 'expected request.params, request.query, request.headers or request.body';
+  const step = { upstream: 'api', path: '/me', query: { a: '${request}', b: '${request.cookies.id}', c: '${request.query}', d: '${request.query.id.x}', e: '${request.headers[0]}' } };
+  assert.deepEqual(problemsOf(inRoute({ steps: { user: step } })), [
+    { path: at('user', 'query', 'a'), message: '${request} must name a part of the request', hint },
+    { path: at('user', 'query', 'b'), message: '${request.cookies.id} reads an unknown part of the request', hint },
+    { path: at('user', 'query', 'c'), message: '${request.query} must name one query parameter', hint: 'such as ${request.query.id}' },
+    { path: at('user', 'query', 'd'), message: '${request.query.id.x} must name one query parameter', hint: 'such as ${request.query.id}' },
+    { path: at('user', 'query', 'e'), message: '${request.headers[0]} must name one header', hint: 'such as ${request.headers.authorization}' },
+  ]);
+});
+
+test('the request body cannot be read in a GET or HEAD route', () => {
+  for (const method of ['GET', 'HEAD']) {
+    assert.deepEqual(problemsOf(inRoute({ method, steps: { user: { upstream: 'api', path: '/users/${request.body.id}' } } })), [
+      { path: at('user', 'path'), message: `\${request.body.id} can't be read in a ${method} route`, hint: `${method} requests have no body` },
+    ]);
+  }
+});
+
+test('env can be read only in headers, and must name one variable', () => {
+  const hint = 'secrets go in headers, so they never appear in URLs, queries or bodies';
+  const user = { upstream: 'api', method: 'POST', path: '/k/${env.KEY}', query: { k: '${env.KEY}' }, body: { k: '${env.KEY}' }, headers: { a: '${env}', b: '${env.A.B}' } };
+  assert.deepEqual(problemsOf(inRoute({ method: 'POST', steps: { user } })), [
+    { path: at('user', 'path'), message: '${env.KEY} can only be read in headers', hint },
+    { path: at('user', 'query', 'k'), message: '${env.KEY} can only be read in headers', hint },
+    { path: at('user', 'headers', 'a'), message: '${env} must name one variable', hint: 'such as ${env.API_KEY}' },
+    { path: at('user', 'headers', 'b'), message: '${env.A.B} must name one variable', hint: 'such as ${env.API_KEY}' },
+    { path: at('user', 'body', 'k'), message: '${env.KEY} can only be read in headers', hint },
+  ]);
+});
+
+test("an upstream's headers may read env and the request's headers only", () => {
+  const headers = { a: '${env.API_KEY}', b: '${request.headers.authorization}', c: '${user.token}', d: '${request.query.k}', e: '${request.params.id}', f: '${request.body.k}' };
+  const hint = 'they apply to every route, so they read only env and request.headers; use a step\'s headers for the rest';
+  const where = (name: string) => ['upstreams', 'api', 'headers', name];
+  assert.deepEqual(problemsOf({ ...minimal(), upstreams: { api: { baseUrl: 'https://api.example.com', headers } } }), [
+    { path: where('c'), message: "${user.token} can't be read in an upstream's headers", hint },
+    { path: where('d'), message: "${request.query.k} can't be read in an upstream's headers", hint },
+    { path: where('e'), message: "${request.params.id} can't be read in an upstream's headers", hint },
+    { path: where('f'), message: "${request.body.k} can't be read in an upstream's headers", hint },
+  ]);
+});
