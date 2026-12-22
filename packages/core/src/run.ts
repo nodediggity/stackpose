@@ -2,7 +2,7 @@ import type { Config, Route } from './config.ts';
 import { dependencies } from './plan.ts';
 import { stepRequest } from './request.ts';
 import { shape } from './shape.ts';
-import { readResponse, type StepError } from './response.ts';
+import { readResponse, type RouteError, type StepError } from './response.ts';
 
 /** What the core calls upstreams with: the platform's fetch, or a test's. */
 export type Fetch = (
@@ -50,13 +50,13 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
     if (step === undefined || controller.signal.aborted) return;
     const values = { ...Object.fromEntries(results), request: input.request, env: input.env };
     const built = stepRequest(config, step, values);
-    if (!built.ok) throw new Failed({ step: name, error: { message: built.error } });
+    if (!built.ok) throw new Failed({ step: name, error: { code: 'missing_value', message: built.error } });
     const { url, ...init } = built.value;
     let response: Response;
     try {
       response = await options.fetch(url, { ...init, signal: controller.signal });
     } catch {
-      throw new Failed({ step: name, error: { message: "the upstream couldn't be reached" } });
+      throw new Failed({ step: name, error: { code: 'upstream_unreachable', message: "the upstream couldn't be reached" } });
     }
     const read = await readResponse(response);
     if (!read.ok) throw new Failed({ step: name, error: read.error });
@@ -73,8 +73,8 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
   return { ok: true, results: Object.fromEntries(Object.keys(route.steps).map((name) => [name, results.get(name)])) };
 }
 
-/** Why a route failed: a step, or a `respond` that shaped to nothing. */
-export type RouteFailure = StepFailure | { readonly respond: StepError };
+/** Why a route failed: a step, or the route itself, such as a `respond` that shaped to nothing. */
+export type RouteFailure = { readonly step?: string; readonly error: RouteError };
 
 export type RouteRun = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly failure: RouteFailure };
 
@@ -83,5 +83,5 @@ export async function runRoute(config: Config, route: Route, input: RouteInput, 
   const run = await runSteps(config, route, input, options);
   if (!run.ok) return run;
   const shaped = shape(route.respond, { ...run.results, request: input.request });
-  return shaped.ok ? shaped : { ok: false, failure: { respond: { message: shaped.error } } };
+  return shaped.ok ? shaped : { ok: false, failure: { error: { code: 'empty_response', message: shaped.error } } };
 }

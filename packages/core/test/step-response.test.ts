@@ -23,14 +23,14 @@ test('a status outside 2xx fails the step and cancels its body unread', async ()
       cancelled = true;
     },
   });
-  assert.deepEqual(await readResponse(new Response(body, { status: 503 })), { ok: false, error: { message: 'the upstream answered 503', status: 503 } });
+  assert.deepEqual(await readResponse(new Response(body, { status: 503 })), { ok: false, error: { code: 'upstream_status', message: 'the upstream answered 503', status: 503 } });
   assert.equal(cancelled, true);
-  assert.deepEqual(await readResponse(json('{"error":"nope"}', 404)), { ok: false, error: { message: 'the upstream answered 404', status: 404 } });
-  assert.deepEqual(await readResponse(new Response(null, { status: 304 })), { ok: false, error: { message: 'the upstream answered 304', status: 304 } });
+  assert.deepEqual(await readResponse(json('{"error":"nope"}', 404)), { ok: false, error: { code: 'upstream_status', message: 'the upstream answered 404', status: 404 } });
+  assert.deepEqual(await readResponse(new Response(null, { status: 304 })), { ok: false, error: { code: 'upstream_status', message: 'the upstream answered 304', status: 304 } });
 });
 
 test('invalid JSON fails the step', async () => {
-  assert.deepEqual(await readResponse(json('{"id":')), { ok: false, error: { message: 'the upstream sent invalid JSON', status: 200 } });
+  assert.deepEqual(await readResponse(json('{"id":')), { ok: false, error: { code: 'upstream_invalid_response', message: 'the upstream sent invalid JSON', status: 200 } });
 });
 
 test("a body that can't be read fails the step", async () => {
@@ -41,6 +41,6 @@ test("a body that can't be read fails the step", async () => {
   });
   assert.deepEqual(await readResponse(new Response(body, { headers: { 'content-type': 'application/json' } })), {
     ok: false,
-    error: { message: "the upstream's response couldn't be read", status: 200 },
+    error: { code: 'upstream_invalid_response', message: "the upstream's response couldn't be read", status: 200 },
   });
 });

@@ -1,5 +1,14 @@
+/** The ways a step can fail. */
+export type StepErrorCode = 'upstream_status' | 'upstream_timeout' | 'upstream_unreachable' | 'upstream_invalid_response' | 'missing_value';
+
+/** The ways a route can fail by itself, with no step to blame. */
+export type RouteErrorCode = 'budget_exceeded' | 'cancelled' | 'empty_response';
+
 /** Why a step failed, with the upstream's status when it answered. */
-export type StepError = { readonly message: string; readonly status?: number };
+export type StepError = { readonly code: StepErrorCode; readonly message: string; readonly status?: number };
+
+/** Why a route failed: a step's error, or one of the route's own. */
+export type RouteError = StepError | { readonly code: RouteErrorCode; readonly message: string };
 
 export type StepRead = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: StepError };
 
@@ -11,20 +20,20 @@ export async function readResponse(response: Response): Promise<StepRead> {
   const { status } = response;
   if (status < 200 || status > 299) {
     await response.body?.cancel().catch(() => {});
-    return { ok: false, error: { message: `the upstream answered ${status}`, status } };
+    return { ok: false, error: { code: 'upstream_status', message: `the upstream answered ${status}`, status } };
   }
   let text: string;
   try {
     text = await response.text();
   } catch {
-    return { ok: false, error: { message: "the upstream's response couldn't be read", status } };
+    return { ok: false, error: { code: 'upstream_invalid_response', message: "the upstream's response couldn't be read", status } };
   }
   if (text === '') return { ok: true, value: undefined };
   if (!isJson(response.headers.get('content-type'))) return { ok: true, value: text };
   try {
     return { ok: true, value: JSON.parse(text) };
   } catch {
-    return { ok: false, error: { message: 'the upstream sent invalid JSON', status } };
+    return { ok: false, error: { code: 'upstream_invalid_response', message: 'the upstream sent invalid JSON', status } };
   }
 }
 

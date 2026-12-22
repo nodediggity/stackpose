@@ -64,7 +64,7 @@ test("the route's response is shaped from every step's result", async () => {
   });
 });
 
-test('respond reads the request, and a respond with no value is a failure', async () => {
+test("respond reads the request, and a respond with no value is the route's own failure, with no step", async () => {
   const config = routeConfig({ user: { upstream: 'api', path: '/me' } }, { id: '$request.params.id', name: '$user.name' }, '/users/:id');
   const upstream = fakeUpstream();
   const running = runRoute(config, config.routes[0]!, { request: { params: { id: '7' }, query: {}, headers: {} }, env: {} }, { fetch: upstream.fetch });
@@ -77,7 +77,7 @@ test('respond reads the request, and a respond with no value is a failure', asyn
   const nothing = runRoute(empty, empty.routes[0]!, { request: { params: {}, query: {}, headers: {} }, env: {} }, { fetch: again.fetch });
   await settle();
   again.call('/me').answer(200, {});
-  assert.deepEqual(await nothing, { ok: false, failure: { respond: { message: 'respond has no value' } } });
+  assert.deepEqual(await nothing, { ok: false, failure: { error: { code: 'empty_response', message: 'respond has no value' } } });
 });
 
 test("a step's failure is the route's failure, and respond is not shaped", async () => {
@@ -86,7 +86,7 @@ test("a step's failure is the route's failure, and respond is not shaped", async
   const running = runRoute(config, config.routes[0]!, { request: { params: {}, query: {}, headers: {} }, env: {} }, { fetch: upstream.fetch });
   await settle();
   upstream.call('/me').answer(502);
-  assert.deepEqual(await running, { ok: false, failure: { step: 'user', error: { message: 'the upstream answered 502', status: 502 } } });
+  assert.deepEqual(await running, { ok: false, failure: { step: 'user', error: { code: 'upstream_status', message: 'the upstream answered 502', status: 502 } } });
 });
 
 test('the starter route runs end to end against a fake upstream', async () => {
