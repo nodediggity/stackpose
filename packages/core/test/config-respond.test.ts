@@ -81,10 +81,12 @@ test('a $map takes a $path and a to, and nothing else', () => {
 });
 
 test('other keys starting with $ are problems, with "did you mean"', () => {
-  assert.deepEqual(problemsOf(responding({ a: { $mpa: '$feed.items' }, b: { $ref: 1 }, c: { $count: '$feed.items' } })), [
+  const hint = 'keys starting with $ are kept for $map and the functions; write $$ for a literal $';
+  assert.deepEqual(problemsOf(responding({ a: { $mpa: '$feed.items' }, b: { $ref: 1 }, c: { $cuont: '$feed.items' }, d: { $fitler: '$feed.items' } })), [
     { path: at('a', '$mpa'), message: 'is not a known key', hint: 'did you mean "$map"?' },
-    { path: at('b', '$ref'), message: 'is not a known key', hint: 'keys starting with $ are kept for $map; write $$ for a literal $' },
-    { path: at('c', '$count'), message: 'is reserved for a later version', hint: 'keys starting with $ are kept for $map; write $$ for a literal $' },
+    { path: at('b', '$ref'), message: 'is not a known key', hint },
+    { path: at('c', '$cuont'), message: 'is not a known key', hint: 'did you mean "$count"?' },
+    { path: at('d', '$fitler'), message: 'is not a known key', hint: 'did you mean "$filter"?' },
   ]);
 });
 
@@ -95,5 +97,59 @@ test('malformed paths in respond are problems', () => {
     { path: at('b'), message: "$ can only be read inside a $map's to", hint: "$ is the current item of a $map, read in its to" },
     { path: at('c', 'to'), message: '$.a..b is not a valid reference', hint },
     { path: at('d'), message: '$ user is not a valid reference', hint },
+  ]);
+});
+
+test('the shaping functions are accepted in respond', () => {
+  const result = validateConfig(
+    responding({
+      total: { $minor: '$user.total', places: 0 },
+      cost: { $minor: '$user.cost' },
+      age: { $number: '$user.age' },
+      joined: { $date: '$user.joined' },
+      hero: { $first: '$feed.items' },
+      unread: { $count: { $filter: '$feed.items', where: { read: false, 'author.verified': true, tag: null, kind: 'post', rank: 1 } } },
+      lists: { $map: '$feed.lists', to: { size: { $count: '$.items' } } },
+    }),
+  );
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.problems));
+});
+
+test('each function takes only its own keys', () => {
+  assert.deepEqual(problemsOf(responding({ a: { $count: '$feed.items', where: { a: 1 } }, b: { $minor: '$user.cost', place: 2 }, c: { $first: '$feed.items', $count: '$feed.items' } })), [
+    { path: at('a', 'where'), message: 'is not a known key', hint: '$count takes only $count' },
+    { path: at('b', 'place'), message: 'is not a known key', hint: 'did you mean "places"?' },
+    { path: at('c', '$count'), message: 'is not a known key', hint: '$first takes only $first' },
+  ]);
+});
+
+test('$filter needs a valid where', () => {
+  const where = (value: unknown) => responding({ a: { $filter: '$feed.items', where: value } });
+  assert.deepEqual(problemsOf(responding({ a: { $filter: '$feed.items' } })), [
+    { path: at('a', 'where'), message: 'is required', hint: 'such as where: { read: false }' },
+  ]);
+  assert.deepEqual(problemsOf(where({})), [{ path: at('a', 'where'), message: 'needs at least one field', hint: 'such as where: { read: false }' }]);
+  assert.deepEqual(problemsOf(where([1])), [{ path: at('a', 'where'), message: 'must be a map', hint: 'such as where: { read: false }' }]);
+  assert.deepEqual(problemsOf(where({ 'a..b': 1, 'tags[0]': 'x', ok: [1], meta: { a: 1 }, by: '$user.id' })), [
+    { path: at('a', 'where', 'a..b'), message: 'is not a valid field path', hint: 'write names joined by dots, with [n] for a list item, as in author.verified' },
+    { path: at('a', 'where', 'ok'), message: 'must be a string, number, boolean or null' },
+    { path: at('a', 'where', 'meta'), message: 'must be a string, number, boolean or null' },
+    { path: at('a', 'where', 'by'), message: "can't read a $path", hint: 'where compares with values written as they are' },
+  ]);
+});
+
+test('places is a whole number from 0 to 4', () => {
+  for (const places of [-1, 5, 1.5, '2', null]) {
+    assert.deepEqual(problemsOf(responding({ a: { $minor: '$user.cost', places } })), [
+      { path: at('a', 'places'), message: 'must be a whole number from 0 to 4' },
+    ], JSON.stringify(places));
+  }
+});
+
+test("a function's value is checked like any value in respond", () => {
+  assert.deepEqual(problemsOf(responding({ a: { $count: '$fed.items' }, b: { $first: '$.x' }, c: { $count: { $filter: '${feed}', where: { a: 1 } } } })), [
+    { path: at('a', '$count'), message: '$fed.items refers to unknown step "fed"', hint: 'did you mean "feed"?' },
+    { path: at('b', '$first'), message: "$.x can only be read inside a $map's to", hint: '$ is the current item of a $map, read in its to' },
+    { path: at('c', '$count', '$filter'), message: "can't use ${...}", hint: 'respond reads $paths such as $user.name; ${...} is for requests' },
   ]);
 });
