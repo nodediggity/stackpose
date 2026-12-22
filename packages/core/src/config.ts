@@ -63,6 +63,8 @@ export type Route = {
 
 export type Config = {
   readonly version: 1;
+  /** Request headers templates may read, in lower case. */
+  readonly forwardHeaders?: readonly string[];
   readonly upstreams: { readonly [name: string]: Upstream };
   readonly routes: readonly Route[];
 };
@@ -91,13 +93,23 @@ const baseUrl = refine(string(), { pattern: '^[hH][tT][tT][pP][sS]?://[^?#]*$' }
   return { value: url.href.replace(/\/+$/, '') };
 });
 
-const upstream = object({
+const neverForwarded = ['connection', 'keep-alive', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'proxy-authorization', 'proxy-authenticate', 'host'];
+
+const forwardHeader = refine(string(), { pattern: headerName.source, not: { enum: neverForwarded } }, (name) => {
+  if (!headerName.test(name)) return { message: 'is not a valid header name' };
+  const lower = name.toLowerCase();
+  if (lower === 'host') return { message: "can't be forwarded", hint: "each upstream's host comes from its baseUrl" };
+  if (neverForwarded.includes(lower)) return { message: "can't be forwarded", hint: 'it belongs to one connection, so it is never forwarded' };
+  return { value: lower };
+});
+
+const upstream = (forwarded: readonly string[]) => object({
   baseUrl: describe(baseUrl, 'The URL each step\'s path is added to, with http or https and no query.'),
   headers: optional(headers),
   timeout: optional(describe(duration(), 'How long each attempt may take, unless a step says otherwise.')),
 }, {
   check(read, at, problems) {
-    checkUpstreamTemplates(read.headers, at, problems);
+    checkUpstreamTemplates(read.headers, forwarded, at, problems);
   },
 });
 
@@ -168,7 +180,7 @@ function step(declaredUpstreams: readonly string[]) {
   );
 }
 
-function configSchema(declaredUpstreams: readonly string[]) {
+function configSchema(declaredUpstreams: readonly string[], forwarded: readonly string[]) {
   const route = object(
     {
       path: describe(path, 'The path the app calls, such as /users/:id.'),
@@ -189,26 +201,35 @@ function configSchema(declaredUpstreams: readonly string[]) {
         if (writing.length > 1) {
           problems.push({ path: [...at, 'steps'], message: 'can have only one step that writes', hint: `${listed(writing)} use POST, PUT, PATCH or DELETE` });
         }
-        checkRouteTemplates(read, at, problems);
+        checkRouteTemplates(read, forwarded, at, problems);
       },
     },
   );
   return object({
     version: describe(literal(1), 'The format version.'),
-    upstreams: describe(record(upstream, { atLeastOne: 'upstream' }), 'The APIs that steps call, by name.'),
+    upstreams: describe(record(upstream(forwarded), { atLeastOne: 'upstream' }), 'The APIs that steps call, by name.'),
     routes: describe(list(route, 'route'), 'The paths the app calls.'),
+    forwardHeaders: optional(describe(list(forwardHeader, 'header'), 'Request headers that ${request.headers.name} may read. Others read nothing.')),
   });
 }
 
+function field(input: unknown, key: string): unknown {
+  return typeof input === 'object' && input !== null && Object.hasOwn(input, key) ? (input as Record<string, unknown>)[key] : undefined;
+}
+
 function declaredUpstreams(input: unknown): readonly string[] {
-  if (typeof input !== 'object' || input === null || !Object.hasOwn(input, 'upstreams')) return [];
-  const upstreams = (input as { upstreams: unknown }).upstreams;
+  const upstreams = field(input, 'upstreams');
   return typeof upstreams === 'object' && upstreams !== null && !Array.isArray(upstreams) ? Object.keys(upstreams) : [];
+}
+
+function declaredForwardHeaders(input: unknown): readonly string[] {
+  const names = field(input, 'forwardHeaders');
+  return Array.isArray(names) ? names.filter((name) => typeof name === 'string').map((name) => name.toLowerCase()) : [];
 }
 
 export function validateConfig(input: unknown): ConfigResult {
   const problems: Problem[] = [];
-  const config = configSchema(declaredUpstreams(input)).read(input, [], problems);
+  const config = configSchema(declaredUpstreams(input), declaredForwardHeaders(input)).read(input, [], problems);
   return config === undefined || problems.length > 0 ? { ok: false, problems } : { ok: true, config };
 }
 
@@ -217,7 +238,7 @@ export function jsonSchema(): JsonSchema {
     $schema: 'http://json-schema.org/draft-07/schema#',
     $id: 'https://stackpose.dev/schema/stackpose.schema.json',
     title: 'stackpose config',
-    ...configSchema([]).json,
+    ...configSchema([], []).json,
     description: 'Editor hints for stackpose.yaml. stackpose validate decides: it also checks the rules between fields, such as each step naming a declared upstream.',
   };
 }

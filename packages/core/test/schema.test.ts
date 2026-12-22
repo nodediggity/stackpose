@@ -7,6 +7,7 @@ import { minimal } from './fixtures.ts';
 
 const full = {
   version: 1,
+  forwardHeaders: ['authorization'],
   upstreams: {
     api: { baseUrl: 'https://api.example.com/v2', headers: { authorization: '${request.headers.authorization}' }, timeout: '2s' },
     recs: { baseUrl: 'http://recs.internal', timeout: 800 },
@@ -46,6 +47,9 @@ const structuralMistakes: Record<string, unknown> = {
   'a timeout in days': changed((c) => (c.upstreams.api.timeout = '2d')),
   'a timeout of 0': changed((c) => (c.upstreams.api.timeout = 0)),
   'no routes': changed((c) => (c.routes = [])),
+  'an empty forwardHeaders': changed((c) => (c.forwardHeaders = [])),
+  'a hop-by-hop header in forwardHeaders': changed((c) => (c.forwardHeaders = ['connection'])),
+  'host in forwardHeaders': changed((c) => (c.forwardHeaders = ['host'])),
   'a route path without a slash': changed((c) => (c.routes[0].path = 'home')),
   'a method in lower case': changed((c) => (c.routes[0].method = 'get')),
   'a route without respond': changed((c) => delete c.routes[0].respond),

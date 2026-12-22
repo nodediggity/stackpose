@@ -74,7 +74,7 @@ test('respond and default are not read as templates', () => {
 });
 
 function inRoute(route: Record<string, unknown>): Record<string, unknown> {
-  return { ...minimal(), routes: [{ path: '/home', respond: null, ...route }] };
+  return { ...minimal(), forwardHeaders: ['authorization'], routes: [{ path: '/home', respond: null, ...route }] };
 }
 
 test('a step may read the route parameters, query, headers and body of the request', () => {
@@ -143,7 +143,7 @@ test("an upstream's headers may read env and the request's headers only", () => 
   const headers = { a: '${env.API_KEY}', b: '${request.headers.authorization}', c: '${user.token}', d: '${request.query.k}', e: '${request.params.id}', f: '${request.body.k}' };
   const hint = 'they apply to every route, so they read only env and request.headers; use a step\'s headers for the rest';
   const where = (name: string) => ['upstreams', 'api', 'headers', name];
-  assert.deepEqual(problemsOf({ ...minimal(), upstreams: { api: { baseUrl: 'https://api.example.com', headers } } }), [
+  assert.deepEqual(problemsOf({ ...minimal(), forwardHeaders: ['authorization'], upstreams: { api: { baseUrl: 'https://api.example.com', headers } } }), [
     { path: where('c'), message: "${user.token} can't be read in an upstream's headers", hint },
     { path: where('d'), message: "${request.query.k} can't be read in an upstream's headers", hint },
     { path: where('e'), message: "${request.params.id} can't be read in an upstream's headers", hint },

@@ -43,7 +43,7 @@ test('a baseUrl comes back normalised, without a trailing slash', () => {
 });
 
 test('headers map header names to strings', () => {
-  const headers = { authorization: '${request.headers.authorization}', 'x-api-key': '${env.API_KEY}' };
+  const headers = { authorization: 'Bearer ${env.TOKEN}', 'x-api-key': '${env.API_KEY}' };
   assert.deepEqual(accepted(withUpstream({ baseUrl: 'https://api.example.com', headers })).upstreams.api?.headers, headers);
   assert.deepEqual(problemsOf(withUpstream({ baseUrl: 'https://api.example.com', headers: 'x' })), [{ path: at('headers'), message: 'must be a map' }]);
   assert.deepEqual(problemsOf(withUpstream({ baseUrl: 'https://api.example.com', headers: { 'x-version': 2, 'bad name': 'x' } })), [

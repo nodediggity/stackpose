@@ -200,6 +200,28 @@
         "additionalProperties": false
       },
       "minItems": 1
+    },
+    "forwardHeaders": {
+      "description": "Request headers that ${request.headers.name} may read. Others read nothing.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+        "not": {
+          "enum": [
+            "connection",
+            "keep-alive",
+            "te",
+            "trailer",
+            "transfer-encoding",
+            "upgrade",
+            "proxy-authorization",
+            "proxy-authenticate",
+            "host"
+          ]
+        }
+      },
+      "minItems": 1
     }
   },
   "required": [
