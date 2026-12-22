@@ -40,6 +40,8 @@ export type RunOptions = {
   readonly clock?: Clock;
   /** A number from 0 up to 1, for spreading out retries. */
   readonly random?: () => number;
+  /** The caller's signal: when it aborts, for example because the app hung up, the route is cancelled. */
+  readonly signal?: AbortSignal;
 };
 
 /** Each attempt's limit when neither the step nor its upstream sets one. */
@@ -121,12 +123,19 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
     }
   };
 
+  const cancelled: RouteFailure = { error: { code: 'cancelled', message: 'the request was cancelled' } };
+  if (options.signal?.aborted) return { ok: false, failure: cancelled };
   const timer = new AbortController();
   const overBudget = clock.wait(budget, timer.signal).then(() => {
     throw new Failed({ error: { code: 'budget_exceeded', message: `no response within ${budget}ms` } });
   });
+  let cancel = () => {};
+  const callerGone = new Promise<never>((_, reject) => {
+    cancel = () => reject(new Failed(cancelled));
+    options.signal?.addEventListener('abort', cancel);
+  });
   try {
-    await Promise.race([Promise.all(Object.keys(route.steps).map(run)), overBudget]);
+    await Promise.race([Promise.all(Object.keys(route.steps).map(run)), overBudget, callerGone]);
   } catch (error) {
     controller.abort();
     if (error instanceof Failed) return { ok: false, failure: error.failure };
@@ -134,6 +143,7 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
   } finally {
     timer.abort();
     overBudget.catch(() => {});
+    options.signal?.removeEventListener('abort', cancel);
   }
   const names = Object.keys(route.steps);
   return {

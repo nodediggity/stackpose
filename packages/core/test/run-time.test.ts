@@ -121,3 +121,57 @@ test('a route that finishes in time leaves no timers waiting', async () => {
   assert.equal((await running).ok, true);
   assert.equal(clock.waiting(), 0);
 });
+
+test("an aborted caller's signal aborts every step and cancels the route", async () => {
+  const config = routeConfig({
+    user: { upstream: 'api', path: '/me', onError: 'omit' },
+    feed: { upstream: 'api', path: '/feed' },
+    recs: { upstream: 'api', path: '/recs/${user.id}' },
+  });
+  const upstream = fakeUpstream();
+  const clock = fakeClock();
+  const caller = new AbortController();
+  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock, signal: caller.signal });
+  await settle();
+  caller.abort();
+  assert.deepEqual(await running, { ok: false, failure: { error: { code: 'cancelled', message: 'the request was cancelled' } } });
+  assert.equal(upstream.call('/me').aborted, true);
+  assert.equal(upstream.call('/feed').aborted, true);
+  await settle();
+  assert.equal(upstream.calls.length, 2);
+  assert.equal(clock.waiting(), 0);
+});
+
+test('a signal already aborted cancels the route before any step starts', async () => {
+  const config = routeConfig({ user: { upstream: 'api', path: '/me' } });
+  const upstream = fakeUpstream();
+  const clock = fakeClock();
+  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock, signal: AbortSignal.abort() });
+  assert.deepEqual(await running, { ok: false, failure: { error: { code: 'cancelled', message: 'the request was cancelled' } } });
+  await settle();
+  assert.equal(upstream.calls.length, 0);
+  assert.equal(clock.waiting(), 0);
+});
+
+test("a finished route stops listening to the caller's signal", async () => {
+  const config = routeConfig({ user: { upstream: 'api', path: '/me' } });
+  const upstream = fakeUpstream();
+  const caller = new AbortController();
+  let listening = 0;
+  const add = caller.signal.addEventListener.bind(caller.signal);
+  const remove = caller.signal.removeEventListener.bind(caller.signal);
+  caller.signal.addEventListener = (...args: Parameters<typeof add>) => {
+    listening += 1;
+    add(...args);
+  };
+  caller.signal.removeEventListener = (...args: Parameters<typeof remove>) => {
+    listening -= 1;
+    remove(...args);
+  };
+  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock: fakeClock(), signal: caller.signal });
+  await settle();
+  assert.equal(listening, 1);
+  upstream.call('/me').answer(200, {});
+  assert.equal((await running).ok, true);
+  assert.equal(listening, 0);
+});
