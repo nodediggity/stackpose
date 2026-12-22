@@ -105,3 +105,36 @@ test('$date gives no value without an offset, or for other text or invalid dates
     assert.equal(one({ $date: input }), undefined, JSON.stringify(input));
   }
 });
+
+test('$minor reads numbers and money strings exactly, with places', () => {
+  const cases: [unknown, number][] = [
+    ['12.34', 1234],
+    ['0.29', 29],
+    [0.29, 29],
+    [12.3, 1230],
+    [12, 1200],
+    ['$$1,234.50', 123450],
+    ['£12', 1200],
+    ['€ 9.99', 999],
+    ['USD 12.34', 1234],
+    ['12.34 EUR', 1234],
+    ['12.34€', 1234],
+    [' -$5.00 ', -500],
+    ['$$-5.00', -500],
+    ['1,234,567', 123456700],
+    ['87,420,877,187,928.46', 8742087718792846],
+  ];
+  for (const [input, minor] of cases) assert.equal(one({ $minor: input }), minor, JSON.stringify(input));
+  assert.equal(one({ $minor: '¥1,500', places: 0 }), 1500);
+  assert.equal(one({ $minor: '1.234', places: 3 }), 1234);
+  assert.equal(one({ $minor: '1.2', places: 4 }), 12000);
+});
+
+test('$minor gives no value for more decimals than places, a decimal comma, or text that is not money', () => {
+  for (const input of ['12.345', 0.001, '12,34', '1,23,456', '12.', '.5', '', 'free', '$$', '12 USD EUR', '$$12 USD', '--5', '-$-5', '1e3', 1e21, 'usd 12', '12.34.56', true, null, ['1'], { a: 1 }]) {
+    assert.equal(one({ $minor: input }), undefined, JSON.stringify(input));
+  }
+  assert.equal(one({ $minor: '12.5', places: 0 }), undefined);
+  assert.equal(one({ $minor: '9'.repeat(20) }), undefined);
+  for (const places of [-1, 5, 1.5, '2', null]) assert.equal(one({ $minor: '12', places }), undefined, JSON.stringify(places));
+});
