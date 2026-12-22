@@ -78,7 +78,12 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
     if (!read.ok) return errorResponse(400, read);
     const run = await runRoute(config, found.route, { request: read.value, env }, options);
     if (!run.ok) return errorResponse(failureStatus[run.failure.error.code], run.failure);
-    return new Response(JSON.stringify(run.value), { status: 200, headers: { 'content-type': jsonType, 'cache-control': 'no-store' } });
+    const headers: Record<string, string> = { 'content-type': jsonType, 'cache-control': 'no-store' };
+    if (run.partial.length === 0) return new Response(JSON.stringify(run.value), { status: 200, headers });
+    headers['x-stackpose-partial'] = 'true';
+    const isMap = typeof run.value === 'object' && run.value !== null && !Array.isArray(run.value);
+    const body = isMap ? { ...run.value, _errors: run.partial } : run.value;
+    return new Response(JSON.stringify(body), { status: 200, headers });
   };
   return async (request, { env }) => {
     const response = await answer(request, env);
