@@ -94,6 +94,9 @@ class Failed extends Error {
   }
 }
 
+/** How a route ends when the app abandons its request. */
+export const cancelled: RouteFailure = { error: { code: 'cancelled', message: 'the request was cancelled' } };
+
 /** Runs a validated route's steps, each as soon as every step it reads has finished. */
 export async function runSteps(config: Config, route: Route, input: RouteInput, options: RunOptions): Promise<StepsRun> {
   const reads = dependencies(route);
@@ -171,7 +174,6 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
     }
   };
 
-  const cancelled: RouteFailure = { error: { code: 'cancelled', message: 'the request was cancelled' } };
   if (options.signal?.aborted) return { ok: false, failure: cancelled, steps: [] };
   const timer = new AbortController();
   const overBudget = clock.wait(budget, timer.signal).then(() => {

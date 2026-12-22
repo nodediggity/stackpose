@@ -2,7 +2,7 @@ import type { Config } from './config.ts';
 import { readRequest } from './incoming.ts';
 import { routeTable } from './routes.ts';
 import type { RouteErrorCode, StepErrorCode } from './response.ts';
-import { platformClock, runRoute, type Clock, type Fetch, type RouteFailure, type StepReport } from './run.ts';
+import { cancelled, platformClock, runRoute, type Clock, type Fetch, type RouteFailure, type StepReport } from './run.ts';
 
 export type HandlerOptions = {
   readonly fetch: Fetch;
@@ -84,6 +84,21 @@ function withoutBody(response: Response): Response {
   return new Response(null, { status: response.status, headers: response.headers });
 }
 
+/** Waits for `work`, unless `signal` aborts first, when it gives `undefined`. A body the app stops sending may never end. */
+async function whileWanted<T>(signal: AbortSignal, work: Promise<T>): Promise<T | undefined> {
+  if (signal.aborted) return undefined;
+  let stop = () => {};
+  const abandoned = new Promise<undefined>((resolve) => {
+    stop = () => resolve(undefined);
+    signal.addEventListener('abort', stop);
+  });
+  try {
+    return await Promise.race([work, abandoned]);
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+}
+
 /** Each step that ran, in the route's order, then the route's whole time, in whole milliseconds. */
 function serverTiming(steps: readonly StepReport[], totalMs: number): string {
   return [...steps.map((each) => `${each.step};dur=${Math.round(each.durationMs)}`), `total;dur=${Math.round(totalMs)}`].join(', ');
@@ -119,7 +134,8 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
     seen.route = found.route.path;
     const timing = (steps: readonly StepReport[]): Record<string, string> =>
       options.serverTiming === false ? {} : { 'server-timing': serverTiming(steps, clock.now() - began) };
-    const read = await readRequest(request, found.params, forwarded);
+    const read = await whileWanted(request.signal, readRequest(request, found.params, forwarded));
+    if (read === undefined) return fail(failureStatus.cancelled, cancelled, timing([]));
     if (!read.ok) return fail(400, read, timing([]));
     const run = await runRoute(config, found.route, { request: read.value, env }, { ...options, signal: request.signal });
     seen.steps = run.steps;
