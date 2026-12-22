@@ -2,7 +2,7 @@ import type { Config } from './config.ts';
 import { readRequest } from './incoming.ts';
 import { routeTable } from './routes.ts';
 import type { RouteErrorCode, StepErrorCode } from './response.ts';
-import { runRoute, type Clock, type Fetch, type RouteFailure } from './run.ts';
+import { platformClock, runRoute, type Clock, type Fetch, type RouteFailure, type StepReport } from './run.ts';
 
 export type HandlerOptions = {
   readonly fetch: Fetch;
@@ -59,11 +59,17 @@ function withoutBody(response: Response): Response {
   return new Response(null, { status: response.status, headers: response.headers });
 }
 
+/** Each step that ran, in the route's order, then the route's whole time, in whole milliseconds. */
+function serverTiming(steps: readonly StepReport[], totalMs: number): string {
+  return [...steps.map((each) => `${each.step};dur=${Math.round(each.durationMs)}`), `total;dur=${Math.round(totalMs)}`].join(', ');
+}
+
 /** Answers HTTP requests for a validated config. Routes are compiled once, here. */
 export function createHandler(config: Config, options: HandlerOptions): Handle {
   const routes = routeTable(config.routes);
   const forwarded = config.forwardHeaders ?? [];
   const healthPath = options.healthPath === undefined ? '/__stackpose/health' : options.healthPath;
+  const clock = options.clock ?? platformClock;
   const answer = async (request: Request, env: HandleContext['env']): Promise<Response> => {
     const pathname = new URL(request.url).pathname;
     if (pathname === healthPath) {
@@ -74,11 +80,13 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
     if (found.kind === 'not_found') return errorResponse(404, { error: { code: 'not_found', message: 'no route has this path' } });
     if (found.kind === 'method_not_allowed') return notAllowed(found.allow);
     if (found.kind === 'invalid_path') return errorResponse(400, { error: { code: 'invalid_request', message: "the path isn't valid percent-encoding" } });
+    const began = clock.now();
+    const timing = (steps: readonly StepReport[]) => serverTiming(steps, clock.now() - began);
     const read = await readRequest(request, found.params, forwarded);
-    if (!read.ok) return errorResponse(400, read);
+    if (!read.ok) return errorResponse(400, read, { 'server-timing': timing([]) });
     const run = await runRoute(config, found.route, { request: read.value, env }, { ...options, signal: request.signal });
-    if (!run.ok) return errorResponse(failureStatus[run.failure.error.code], run.failure);
-    const headers: Record<string, string> = { 'content-type': jsonType, 'cache-control': 'no-store' };
+    if (!run.ok) return errorResponse(failureStatus[run.failure.error.code], run.failure, { 'server-timing': timing(run.steps) });
+    const headers: Record<string, string> = { 'content-type': jsonType, 'cache-control': 'no-store', 'server-timing': timing(run.steps) };
     if (run.partial.length === 0) return new Response(JSON.stringify(run.value), { status: 200, headers });
     headers['x-stackpose-partial'] = 'true';
     const isMap = typeof run.value === 'object' && run.value !== null && !Array.isArray(run.value);

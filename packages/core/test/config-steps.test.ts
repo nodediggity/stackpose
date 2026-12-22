@@ -49,6 +49,12 @@ test('request and env are reserved step names', () => {
   ]);
 });
 
+test("total is kept for the route's time in Server-Timing", () => {
+  assert.deepEqual(problemsOf(withSteps({ total: step })), [
+    { path: ['routes', 0, 'steps', 'total'], message: 'is kept for stackpose', hint: 'Server-Timing gives the route\'s whole time as "total"' },
+  ]);
+});
+
 test('a step names a declared upstream', () => {
   assert.equal(acceptedStep({ upstream: 'cms' }).upstream, 'cms');
   assert.deepEqual(problemsOf(withStep({ upstream: 'cmss' })), [

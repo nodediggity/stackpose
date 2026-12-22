@@ -184,7 +184,8 @@
               "not": {
                 "enum": [
                   "request",
-                  "env"
+                  "env",
+                  "total"
                 ]
               }
             }
