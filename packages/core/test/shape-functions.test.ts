@@ -80,6 +80,9 @@ test('$date writes ISO 8601 in UTC from a date-time with an offset or from milli
   assert.equal(one({ $date: '2026-12-31T23:30:00.5-01:00' }), '2027-01-01T00:30:00.500Z');
   assert.equal(one({ $date: '2026-12-22T08:30:00.123456Z' }), '2026-12-22T08:30:00.123Z');
   assert.equal(one({ $date: '2024-02-29T00:00:00Z' }), '2024-02-29T00:00:00.000Z');
+  assert.equal(one({ $date: '0050-06-01T12:00:00Z' }), '0050-06-01T12:00:00.000Z');
+  assert.equal(one({ $date: '0000-02-29T00:00:00Z' }), '0000-02-29T00:00:00.000Z');
+  assert.equal(one({ $date: '0001-03-01T00:30:00+01:00' }), '0001-02-28T23:30:00.000Z');
   assert.equal(one({ $date: 0 }), '1970-01-01T00:00:00.000Z');
   assert.equal(one({ $date: 1797928200000 }), '2026-12-22T08:30:00.000Z');
 });
@@ -90,6 +93,8 @@ test('$date gives no value without an offset, or for other text or invalid dates
     '2026-12-22',
     '2026-12-22 08:30:00Z',
     '2026-02-29T00:00:00Z',
+    '0001-02-29T00:00:00Z',
+    '1900-02-29T00:00:00Z',
     '2026-13-01T00:00:00Z',
     '2026-12-22T24:00:00Z',
     '2026-12-22T08:60:00Z',
