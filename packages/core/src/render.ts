@@ -1,0 +1,97 @@
+import type { Json } from './schema.ts';
+import { parseTemplate, type Reference, type Template } from './template.ts';
+
+/** What references read: `request`, `env`, and each finished step's result by name. */
+export type Values = { readonly [root: string]: unknown };
+
+export type Rendered<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
+
+/** Renders text for a query or header value. A whole-string reference with no value gives undefined. */
+export function renderText(text: string, values: Values): Rendered<string | undefined> {
+  const template = parsed(text);
+  if (!template.ok) return template;
+  const whole = wholeReference(template.value);
+  if (whole) {
+    const value = resolve(whole, values);
+    return { ok: true, value: missing(value) ? undefined : asText(value) };
+  }
+  return joined(template.value, values);
+}
+
+/** Renders a body. A whole-string reference keeps its value's type; a missing one is left out of a map and is null in a list. */
+export function renderJson(body: Json, values: Values): Rendered<unknown> {
+  try {
+    return { ok: true, value: renderNode(body, values) };
+  } catch (error) {
+    if (error instanceof RenderError) return { ok: false, error: error.message };
+    throw error;
+  }
+}
+
+class RenderError extends Error {}
+
+function renderNode(node: Json, values: Values): unknown {
+  if (typeof node === 'string') {
+    const template = parsed(node);
+    if (!template.ok) throw new RenderError(template.error);
+    const whole = wholeReference(template.value);
+    if (whole) {
+      const value = resolve(whole, values);
+      return missing(value) ? undefined : value;
+    }
+    const text = joined(template.value, values);
+    if (!text.ok) throw new RenderError(text.error);
+    return text.value;
+  }
+  if (Array.isArray(node)) return node.map((item) => renderNode(item, values) ?? null);
+  if (typeof node === 'object' && node !== null) {
+    const entries = Object.entries(node).map(([key, item]) => [key, renderNode(item, values)] as const);
+    return Object.fromEntries(entries.filter(([, value]) => value !== undefined));
+  }
+  return node;
+}
+
+function parsed(text: string): Rendered<Template> {
+  const result = parseTemplate(text);
+  return result.ok ? { ok: true, value: result.template } : { ok: false, error: result.problems.map((problem) => problem.message).join('; ') };
+}
+
+function wholeReference(template: Template): Reference | undefined {
+  const [only] = template;
+  return template.length === 1 && typeof only === 'object' ? only : undefined;
+}
+
+function joined(template: Template, values: Values): Rendered<string> {
+  let text = '';
+  for (const part of template) {
+    if (typeof part === 'string') {
+      text += part;
+      continue;
+    }
+    const value = resolve(part, values);
+    if (missing(value)) return { ok: false, error: `no value for \${${part.text}}` };
+    text += asText(value);
+  }
+  return { ok: true, value: text };
+}
+
+function missing(value: unknown): value is null | undefined {
+  return value === undefined || value === null;
+}
+
+function asText(value: unknown): string {
+  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+}
+
+function resolve(reference: Reference, values: Values): unknown {
+  const path = reference.root === 'request' && reference.path[0] === 'headers' && typeof reference.path[1] === 'string'
+    ? ['headers', reference.path[1].toLowerCase(), ...reference.path.slice(2)]
+    : reference.path;
+  let value: unknown = Object.hasOwn(values, reference.root) ? values[reference.root] : undefined;
+  for (const segment of path) {
+    if (typeof segment === 'number' ? !Array.isArray(value) : typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+    if (!Object.hasOwn(value as object, segment)) return undefined;
+    value = (value as Record<string | number, unknown>)[segment];
+  }
+  return value;
+}
