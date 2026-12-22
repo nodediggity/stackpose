@@ -92,3 +92,24 @@ test('answers that ran no route carry no Server-Timing', async () => {
   }
   await settle();
 });
+
+test('serverTiming: false sends no Server-Timing', async () => {
+  const result = validateConfig({ version: 1, upstreams: { api: { baseUrl: 'https://api.example.com' } }, routes: [{ path: '/home', steps: { user: { upstream: 'api', path: '/me' } }, respond: '$user' }] });
+  assert.ok(result.ok);
+  const upstream = fakeUpstream();
+  const handle = createHandler(result.config, { fetch: upstream.fetch, serverTiming: false });
+
+  const responding = handle(new Request('https://bff.example.com/home'), { env });
+  await settle();
+  upstream.call('/me').answer(200, {});
+  const success = await responding;
+  assert.equal(success.status, 200);
+  assert.equal(success.headers.get('server-timing'), null);
+
+  const failing = handle(new Request('https://bff.example.com/home'), { env });
+  await settle();
+  upstream.calls[1]!.answer(500);
+  const failed = await failing;
+  assert.equal(failed.status, 502);
+  assert.equal(failed.headers.get('server-timing'), null);
+});
