@@ -1,6 +1,7 @@
 import type { Method, Route } from './config.ts';
 import type { Path, Problem } from './problems.ts';
 import type { Json } from './schema.ts';
+import { functionIn, shapingFunctions, type ShapingFunction } from './shape.ts';
 import { closest, listed } from './suggest.ts';
 import { parseTemplate, readReference, type Reference } from './template.ts';
 
@@ -43,8 +44,8 @@ export function checkRouteTemplates(route: Route, forwarded: readonly string[], 
   checkRespond(route.respond, [...at, 'respond'], route, false, problems);
 }
 
-const reservedFunctions = ['$number', '$minor', '$date', '$filter', '$first', '$count'];
-const dollarKeys = 'keys starting with $ are kept for $map; write $$ for a literal $';
+const dollarKeys = 'keys starting with $ are kept for $map and the functions; write $$ for a literal $';
+const knownDollarKeys = ['$map', ...Object.keys(shapingFunctions)];
 
 function checkRespond(node: Json, at: Path, route: Route, inItem: boolean, problems: Problem[]): void {
   if (typeof node === 'string') {
@@ -54,6 +55,8 @@ function checkRespond(node: Json, at: Path, route: Route, inItem: boolean, probl
   else if (typeof node === 'object' && node !== null) {
     const map = node as { readonly [key: string]: Json };
     if (Object.hasOwn(map, '$map')) return checkMap(map, at, route, inItem, problems);
+    const name = functionIn(map);
+    if (name !== undefined) return checkFunction(name, map, at, route, inItem, problems);
     for (const [key, item] of Object.entries(map)) {
       if (key.startsWith('$') && !key.startsWith('$$')) problems.push({ path: [...at, key], ...checkDollarKey(key) });
       checkRespond(item, [...at, key], route, inItem, problems);
@@ -62,11 +65,48 @@ function checkRespond(node: Json, at: Path, route: Route, inItem: boolean, probl
 }
 
 function checkDollarKey(key: string): Omit<Problem, 'path'> {
-  if (reservedFunctions.includes(key)) return { message: 'is reserved for a later version', hint: dollarKeys };
-  return { message: 'is not a known key', hint: closest(key, ['$map']) === undefined ? dollarKeys : 'did you mean "$map"?' };
+  const suggestion = closest(key, knownDollarKeys);
+  return { message: 'is not a known key', hint: suggestion === undefined ? dollarKeys : `did you mean "${suggestion}"?` };
 }
 
-function checkMap(map: { readonly [key: string]: Json }, at: Path, route: Route, inItem: boolean, problems: Problem[]): void {
+type RespondMap = { readonly [key: string]: Json };
+
+function checkFunction(name: ShapingFunction, map: RespondMap, at: Path, route: Route, inItem: boolean, problems: Problem[]): void {
+  const extra = shapingFunctions[name];
+  for (const key of Object.keys(map)) {
+    if (key === name || extra.includes(key)) continue;
+    const suggestion = closest(key, extra);
+    const takes = extra.length === 0 ? `${name} takes only ${name}` : `${name} takes ${name} and ${listed(extra)}`;
+    problems.push({ path: [...at, key], message: 'is not a known key', hint: suggestion === undefined ? takes : `did you mean "${suggestion}"?` });
+  }
+  checkRespond(map[name] ?? null, [...at, name], route, inItem, problems);
+  if (name === '$filter') checkWhere(map.where, [...at, 'where'], problems);
+  if (name === '$minor' && Object.hasOwn(map, 'places')) {
+    const places = map.places;
+    if (typeof places !== 'number' || !Number.isInteger(places) || places < 0 || places > 4) {
+      problems.push({ path: [...at, 'places'], message: 'must be a whole number from 0 to 4' });
+    }
+  }
+}
+
+function checkWhere(where: Json | undefined, at: Path, problems: Problem[]): void {
+  const example = 'such as where: { read: false }';
+  if (where === undefined) return void problems.push({ path: at, message: 'is required', hint: example });
+  if (typeof where !== 'object' || where === null || Array.isArray(where)) return void problems.push({ path: at, message: 'must be a map', hint: example });
+  const pairs = Object.entries(where);
+  if (pairs.length === 0) return void problems.push({ path: at, message: 'needs at least one field', hint: example });
+  for (const [key, value] of pairs) {
+    if (readReference(key) === undefined) {
+      problems.push({ path: [...at, key], message: 'is not a valid field path', hint: 'write names joined by dots, with [n] for a list item, as in author.verified' });
+    } else if (typeof value === 'object' && value !== null) {
+      problems.push({ path: [...at, key], message: 'must be a string, number, boolean or null' });
+    } else if (typeof value === 'string' && value.startsWith('$')) {
+      problems.push({ path: [...at, key], message: "can't read a $path", hint: 'where compares with values written as they are' });
+    }
+  }
+}
+
+function checkMap(map: RespondMap, at: Path, route: Route, inItem: boolean, problems: Problem[]): void {
   for (const key of Object.keys(map)) {
     if (key !== '$map' && key !== 'to') problems.push({ path: [...at, key], message: 'is not a known key', hint: 'a $map takes only $map and to' });
   }

@@ -24,9 +24,8 @@ function shapeNode(node: Json, values: Values, item: Item): unknown {
       if (!Array.isArray(source)) return undefined;
       return source.map((each) => shapeNode(map.to ?? null, values, { value: each }) ?? null);
     }
-    for (const [name, apply] of Object.entries(functions)) {
-      if (Object.hasOwn(map, name)) return apply(shapeNode(map[name] ?? null, values, item), map);
-    }
+    const name = functionIn(map);
+    if (name !== undefined) return functions[name](shapeNode(map[name] ?? null, values, item), map);
     const entries = Object.entries(map).map(([key, entry]) => [key.startsWith('$$') ? key.slice(1) : key, shapeNode(entry, values, item)] as const);
     return Object.fromEntries(entries.filter(([, value]) => value !== undefined));
   }
@@ -39,16 +38,16 @@ type FunctionMap = { readonly [key: string]: Json };
  * The shaping functions. Each gets its value already shaped, and the map it was written in for its other keys, and
  * returns undefined for input it can't handle.
  */
-const functions: { readonly [name: string]: (input: unknown, map: FunctionMap) => unknown } = {
-  $first: (input) => (Array.isArray(input) ? (input[0] ?? undefined) : undefined),
-  $count: (input) => (Array.isArray(input) ? input.length : undefined),
-  $number: (input) => {
+const functions = {
+  $first: (input: unknown) => (Array.isArray(input) ? (input[0] ?? undefined) : undefined),
+  $count: (input: unknown) => (Array.isArray(input) ? input.length : undefined),
+  $number: (input: unknown) => {
     if (typeof input === 'number') return input;
     if (typeof input !== 'string' || !/^-?\d+(\.\d+)?$/.test(input.trim())) return undefined;
     const number = Number(input);
     return Number.isFinite(number) ? number : undefined;
   },
-  $minor: (input, map) => {
+  $minor: (input: unknown, map: FunctionMap) => {
     const places = Object.hasOwn(map, 'places') ? map.places : 2;
     if (typeof places !== 'number' || !Number.isInteger(places) || places < 0 || places > 4) return undefined;
     const money = typeof input === 'number' ? moneyParts(String(input)) : typeof input === 'string' ? moneyParts(input.trim()) : undefined;
@@ -56,17 +55,34 @@ const functions: { readonly [name: string]: (input: unknown, map: FunctionMap) =
     const minor = Number(`${money.whole}${money.fraction.padEnd(places, '0')}`);
     return Number.isSafeInteger(minor) ? money.sign * minor : undefined;
   },
-  $date: (input) => {
+  $date: (input: unknown) => {
     const time = typeof input === 'number' ? (Number.isInteger(input) ? input : NaN) : typeof input === 'string' ? isoTime(input) : NaN;
     const date = new Date(time);
     return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
   },
-  $filter: (input, map) => {
+  $filter: (input: unknown, map: FunctionMap) => {
     if (!Array.isArray(input)) return undefined;
     const where = Object.entries((map.where ?? {}) as FunctionMap).map(([key, wanted]) => [readReference(key), wanted] as const);
     return input.filter((each) => where.every(([reference, wanted]) => reference !== undefined && readPath(each, [reference.root, ...reference.path]) === wanted));
   },
 };
+
+export type ShapingFunction = keyof typeof functions;
+
+/** The shaping functions, in the order a map's keys are tried, and the other keys each one takes. */
+export const shapingFunctions: { readonly [name in ShapingFunction]: readonly string[] } = {
+  $first: [],
+  $count: [],
+  $filter: ['where'],
+  $number: [],
+  $minor: ['places'],
+  $date: [],
+};
+
+/** The function a map in `respond` calls, if it has one of their keys. */
+export function functionIn(map: FunctionMap): ShapingFunction | undefined {
+  return (Object.keys(shapingFunctions) as ShapingFunction[]).find((name) => Object.hasOwn(map, name));
+}
 
 const currency = String.raw`(?:\p{Sc}|[A-Z]{3})`;
 const moneyText = new RegExp(
