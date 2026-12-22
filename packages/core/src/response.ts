@@ -7,7 +7,8 @@ export type StepErrorCode =
   | 'upstream_unreachable'
   | 'upstream_invalid_response'
   | 'upstream_too_large'
-  | 'missing_value';
+  | 'missing_value'
+  | 'invalid_value';
 
 /** The ways a route can fail by itself, with no step to blame. */
 export type RouteErrorCode = 'budget_exceeded' | 'cancelled' | 'empty_response';
