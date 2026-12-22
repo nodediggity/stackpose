@@ -55,14 +55,20 @@ function parseReference(text: string, problems: Problem[]): Reference | undefine
     });
     return undefined;
   }
-  if (!expression.test(text)) {
+  const reference = readReference(text);
+  if (!reference) {
     problems.push({
       path: [],
       message: `\${${text}} is not a valid reference`,
       hint: 'write names joined by dots, with [n] for a list item, as in ${feed.items[0].id}',
     });
-    return undefined;
   }
+  return reference;
+}
+
+/** Reads a path such as `feed.items[0].id`, or gives undefined if it isn't one. */
+export function readReference(text: string): Reference | undefined {
+  if (!expression.test(text)) return undefined;
   const root = /^[A-Za-z0-9_-]+/.exec(text)![0];
   const path: (string | number)[] = [];
   segment.lastIndex = root.length;

@@ -128,7 +128,7 @@ function asText(value: unknown): string {
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
 
-function resolve(reference: Reference, values: Values): unknown {
+export function resolve(reference: Reference, values: Values): unknown {
   const path = reference.root === 'request' && reference.path[0] === 'headers' && typeof reference.path[1] === 'string'
     ? ['headers', reference.path[1].toLowerCase(), ...reference.path.slice(2)]
     : reference.path;
