@@ -8,6 +8,8 @@ export type HandlerOptions = {
   readonly fetch: Fetch;
   readonly clock?: Clock;
   readonly random?: () => number;
+  /** Where the health check answers, `/__stackpose/health` unless moved; `null` turns it off. */
+  readonly healthPath?: string | null;
 };
 
 export type HandleContext = { readonly env: { readonly [name: string]: string } };
@@ -32,7 +34,11 @@ export const failureStatus: { readonly [code in StepErrorCode | RouteErrorCode]:
 };
 
 /** An error body: the code, the core's own message, and the step and upstream status when known. */
-function errorResponse(status: number, failure: RouteFailure | { readonly error: { readonly code: string; readonly message: string } }): Response {
+function errorResponse(
+  status: number,
+  failure: RouteFailure | { readonly error: { readonly code: string; readonly message: string } },
+  headers: { readonly [name: string]: string } = {},
+): Response {
   const { error } = failure;
   const body = {
     code: error.code,
@@ -40,21 +46,42 @@ function errorResponse(status: number, failure: RouteFailure | { readonly error:
     ...('step' in failure && failure.step !== undefined ? { step: failure.step } : {}),
     ...('status' in error && error.status !== undefined ? { status: error.status } : {}),
   };
-  return new Response(JSON.stringify({ error: body }), { status, headers: { 'content-type': jsonType, 'cache-control': 'no-store' } });
+  return new Response(JSON.stringify({ error: body }), { status, headers: { 'content-type': jsonType, 'cache-control': 'no-store', ...headers } });
+}
+
+function notAllowed(allow: readonly string[]): Response {
+  const listed = allow.join(', ');
+  return errorResponse(405, { error: { code: 'method_not_allowed', message: `this path takes ${listed}` } }, { allow: listed });
+}
+
+/** A HEAD request gets the headers it would have had, and no body. */
+function withoutBody(response: Response): Response {
+  return new Response(null, { status: response.status, headers: response.headers });
 }
 
 /** Answers HTTP requests for a validated config. Routes are compiled once, here. */
 export function createHandler(config: Config, options: HandlerOptions): Handle {
   const routes = routeTable(config.routes);
   const forwarded = config.forwardHeaders ?? [];
-  return async (request, { env }) => {
-    const found = routes.match(request.method, new URL(request.url).pathname);
-    if (found.kind !== 'route') return new Response(null, { status: 500 });
+  const healthPath = options.healthPath === undefined ? '/__stackpose/health' : options.healthPath;
+  const answer = async (request: Request, env: HandleContext['env']): Promise<Response> => {
+    const pathname = new URL(request.url).pathname;
+    if (pathname === healthPath) {
+      if (request.method !== 'GET' && request.method !== 'HEAD') return notAllowed(['GET', 'HEAD']);
+      return new Response('ok', { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+    }
+    const found = routes.match(request.method, pathname);
+    if (found.kind === 'not_found') return errorResponse(404, { error: { code: 'not_found', message: 'no route has this path' } });
+    if (found.kind === 'method_not_allowed') return notAllowed(found.allow);
+    if (found.kind === 'invalid_path') return errorResponse(400, { error: { code: 'invalid_request', message: "the path isn't valid percent-encoding" } });
     const read = await readRequest(request, found.params, forwarded);
     if (!read.ok) return errorResponse(400, read);
     const run = await runRoute(config, found.route, { request: read.value, env }, options);
     if (!run.ok) return errorResponse(failureStatus[run.failure.error.code], run.failure);
-    const body = request.method === 'HEAD' ? null : JSON.stringify(run.value);
-    return new Response(body, { status: 200, headers: { 'content-type': jsonType, 'cache-control': 'no-store' } });
+    return new Response(JSON.stringify(run.value), { status: 200, headers: { 'content-type': jsonType, 'cache-control': 'no-store' } });
+  };
+  return async (request, { env }) => {
+    const response = await answer(request, env);
+    return request.method === 'HEAD' ? withoutBody(response) : response;
   };
 }
