@@ -37,6 +37,8 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
   const reads = dependencies(route);
   const results = new Map<string, unknown>();
   const partial = new Map<string, PartialStep>();
+  /** Steps that failed without failing the route, with the failure that caused it, which may be another step's. */
+  const failed = new Map<string, StepFailure>();
   const started = new Map<string, Promise<void>>();
   const controller = new AbortController();
 
@@ -53,20 +55,25 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
     await Promise.all((reads[name] ?? []).map(run));
     const step = route.steps[name];
     if (step === undefined || controller.signal.aborted) return;
-    const values = { ...Object.fromEntries(results), request: input.request, env: input.env };
-    const read = await call(config, step, values, options.fetch, controller.signal);
-    if (read.ok) return void results.set(name, read.value);
+    let failure = (reads[name] ?? []).map((other) => failed.get(other)).find((each) => each !== undefined);
+    if (failure === undefined) {
+      const values = { ...Object.fromEntries(results), request: input.request, env: input.env };
+      const read = await call(config, step, values, options.fetch, controller.signal);
+      if (read.ok) return void results.set(name, read.value);
+      failure = { step: name, error: read.error };
+    }
     switch (step.onError) {
       case 'fail':
-        throw new Failed({ step: name, error: read.error });
+        throw new Failed(failure);
       case 'omit':
-        return;
+        return void failed.set(name, failure);
       case 'default':
         return void results.set(name, step.default);
       case 'partial': {
-        const { code, status } = read.error;
+        const { code, status } = failure.error;
         results.set(name, null);
         partial.set(name, status === undefined ? { step: name, code } : { step: name, code, status });
+        failed.set(name, failure);
       }
     }
   };
