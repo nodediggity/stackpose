@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
-import { validateConfig, type Config, type Fetch } from '@stackpose/core';
+import { validateConfig, type Clock, type Config, type Fetch } from '@stackpose/core';
 
 export type Call = {
   readonly url: string;
@@ -56,4 +56,36 @@ export function routeConfig(steps: Record<string, unknown>, respond: unknown = n
   });
   assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.problems));
   return result.config;
+}
+
+/** A clock that moves only when the test says so. */
+export function fakeClock(): Clock & { readonly advance: (ms: number) => Promise<void>; readonly waiting: () => number } {
+  let now = 0;
+  let waits: { readonly at: number; readonly done: () => void }[] = [];
+  return {
+    now: () => now,
+    wait: (ms, signal) =>
+      new Promise<void>((resolve) => {
+        const wait = { at: now + ms, done: resolve };
+        waits.push(wait);
+        signal.addEventListener('abort', () => {
+          waits = waits.filter((each) => each !== wait);
+          resolve();
+        });
+      }),
+    advance: async (ms) => {
+      const until = now + ms;
+      for (;;) {
+        await settle();
+        const next = waits.filter((each) => each.at <= until).sort((a, b) => a.at - b.at)[0];
+        if (next === undefined) break;
+        now = next.at;
+        waits = waits.filter((each) => each !== next);
+        next.done();
+      }
+      now = until;
+      await settle();
+    },
+    waiting: () => waits.length,
+  };
 }
