@@ -1,5 +1,13 @@
+import { defaultUpstreamBytes, megabytes, readLimited } from './limits.ts';
+
 /** The ways a step can fail. */
-export type StepErrorCode = 'upstream_status' | 'upstream_timeout' | 'upstream_unreachable' | 'upstream_invalid_response' | 'missing_value';
+export type StepErrorCode =
+  | 'upstream_status'
+  | 'upstream_timeout'
+  | 'upstream_unreachable'
+  | 'upstream_invalid_response'
+  | 'upstream_too_large'
+  | 'missing_value';
 
 /** The ways a route can fail by itself, with no step to blame. */
 export type RouteErrorCode = 'budget_exceeded' | 'cancelled' | 'empty_response';
@@ -14,9 +22,10 @@ export type StepRead = { readonly ok: true; readonly value: unknown } | { readon
 
 /**
  * Reads what an upstream answered. A 2xx with a JSON content type is parsed, an empty body gives no value,
- * and other content gives its text. Any other status fails, and its body is cancelled unread.
+ * and other content gives its text. Any other status fails, and its body is cancelled unread. A body
+ * over `maxBytes` fails without being read whole.
  */
-export async function readResponse(response: Response): Promise<StepRead> {
+export async function readResponse(response: Response, maxBytes = defaultUpstreamBytes): Promise<StepRead> {
   const { status } = response;
   if (status < 200 || status > 299) {
     await response.body?.cancel().catch(() => {});
@@ -24,7 +33,9 @@ export async function readResponse(response: Response): Promise<StepRead> {
   }
   let text: string;
   try {
-    text = await response.text();
+    const read = await readLimited(response, maxBytes);
+    if (!read.ok) return { ok: false, error: { code: 'upstream_too_large', message: `the upstream's response is over ${megabytes(maxBytes)}`, status } };
+    text = read.text;
   } catch {
     return { ok: false, error: { code: 'upstream_invalid_response', message: "the upstream's response couldn't be read", status } };
   }
