@@ -142,3 +142,12 @@ test("an answered request leaves no listener on the request's signal", async () 
   assert.equal((await responding).status, 200);
   assert.equal(listening, 0);
 });
+
+test('a request body over 1 MB is answered 413, with no upstream called', async () => {
+  const { upstream, handle } = handler({ user: { upstream: 'api', path: '/me' } });
+  const response = await handle(post(`"${'a'.repeat(1_000_000)}"`), { env });
+  assert.ok(response.headers.has('server-timing'));
+  await expectError(response, 413, { code: 'request_too_large', message: "the request's body is over 1 MB" });
+  await settle();
+  assert.equal(upstream.calls.length, 0);
+});
