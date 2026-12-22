@@ -28,7 +28,17 @@ export function createWorker(config: unknown, options: WorkerOptions = {}): Work
     ...(options.healthPath === undefined ? {} : { healthPath: options.healthPath }),
     ...(options.limits === undefined ? {} : { limits: options.limits }),
   });
-  return { fetch: (request) => handle(request, { env: {} }) };
+  return { fetch: (request, env = {}) => handle(request, { env: textBindings(env) }) };
+}
+
+/**
+ * Workers' `env` holds secrets and variables, which are text, and bindings such as KV, which are objects. Only the text
+ * ones reach templates, so `${env.X}` can never render an object: naming one is `missing_value`, like an unset secret.
+ */
+function textBindings(env: { readonly [name: string]: unknown }): { readonly [name: string]: string } {
+  const text: { [name: string]: string } = Object.create(null);
+  for (const [name, value] of Object.entries(env)) if (typeof value === 'string') text[name] = value;
+  return text;
 }
 
 /** Options come from code, not the config, so a mistake in one is a programming error: a `TypeError`, thrown at start. */
