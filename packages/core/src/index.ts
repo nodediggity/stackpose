@@ -18,4 +18,5 @@ export { parseTemplate, type Reference, type Template, type TemplateResult } fro
 export { renderJson, renderPath, renderText, type Rendered, type Values } from './render.ts';
 export { stepRequest, type StepRequest } from './request.ts';
 export { readResponse, type StepError, type StepRead } from './response.ts';
+export { runSteps, type Fetch, type RouteInput, type StepFailure, type StepsRun } from './run.ts';
 export { shape } from './shape.ts';

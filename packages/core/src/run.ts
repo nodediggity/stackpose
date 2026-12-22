@@ -1,0 +1,66 @@
+import type { Config, Route } from './config.ts';
+import { dependencies } from './plan.ts';
+import { stepRequest } from './request.ts';
+import { readResponse, type StepError } from './response.ts';
+
+/** What the core calls upstreams with: the platform's fetch, or a test's. */
+export type Fetch = (
+  url: string,
+  init: { readonly method: string; readonly headers: { readonly [name: string]: string }; readonly body?: string; readonly signal: AbortSignal },
+) => Promise<Response>;
+
+/** What a route's templates read besides its steps. */
+export type RouteInput = { readonly request: unknown; readonly env: { readonly [name: string]: string } };
+
+export type StepFailure = { readonly step: string; readonly error: StepError };
+
+export type StepsRun =
+  | { readonly ok: true; readonly results: { readonly [step: string]: unknown } }
+  | { readonly ok: false; readonly failure: StepFailure };
+
+class Failed extends Error {
+  readonly failure: StepFailure;
+
+  constructor(failure: StepFailure) {
+    super(failure.error.message);
+    this.failure = failure;
+  }
+}
+
+/** Runs a validated route's steps, each as soon as every step it reads has finished. */
+export async function runSteps(config: Config, route: Route, input: RouteInput, options: { readonly fetch: Fetch }): Promise<StepsRun> {
+  const reads = dependencies(route);
+  const results = new Map<string, unknown>();
+  const started = new Map<string, Promise<void>>();
+  const controller = new AbortController();
+
+  const run = (name: string): Promise<void> => {
+    let running = started.get(name);
+    if (running === undefined) {
+      running = execute(name);
+      started.set(name, running);
+    }
+    return running;
+  };
+
+  const execute = async (name: string): Promise<void> => {
+    await Promise.all((reads[name] ?? []).map(run));
+    const step = route.steps[name];
+    if (step === undefined) return;
+    const values = { ...Object.fromEntries(results), request: input.request, env: input.env };
+    const built = stepRequest(config, step, values);
+    if (!built.ok) throw new Failed({ step: name, error: { message: built.error } });
+    const { url, ...init } = built.value;
+    const read = await readResponse(await options.fetch(url, { ...init, signal: controller.signal }));
+    if (!read.ok) throw new Failed({ step: name, error: read.error });
+    results.set(name, read.value);
+  };
+
+  try {
+    await Promise.all(Object.keys(route.steps).map(run));
+  } catch (error) {
+    if (error instanceof Failed) return { ok: false, failure: error.failure };
+    throw error;
+  }
+  return { ok: true, results: Object.fromEntries(Object.keys(route.steps).map((name) => [name, results.get(name)])) };
+}
