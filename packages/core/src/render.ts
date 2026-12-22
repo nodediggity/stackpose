@@ -132,7 +132,12 @@ export function resolve(reference: Reference, values: Values): unknown {
   const path = reference.root === 'request' && reference.path[0] === 'headers' && typeof reference.path[1] === 'string'
     ? ['headers', reference.path[1].toLowerCase(), ...reference.path.slice(2)]
     : reference.path;
-  let value: unknown = Object.hasOwn(values, reference.root) ? values[reference.root] : undefined;
+  return readPath(Object.hasOwn(values, reference.root) ? values[reference.root] : undefined, path);
+}
+
+/** Follows a path through own map keys and list indexes; anything else gives undefined. */
+export function readPath(start: unknown, path: readonly (string | number)[]): unknown {
+  let value = start;
   for (const segment of path) {
     if (typeof segment === 'number' ? !Array.isArray(value) : typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
     if (!Object.hasOwn(value as object, segment)) return undefined;
