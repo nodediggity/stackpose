@@ -42,6 +42,8 @@ export type RunOptions = {
   readonly random?: () => number;
   /** The caller's signal: when it aborts, for example because the app hung up, the route is cancelled. */
   readonly signal?: AbortSignal;
+  /** The most an upstream's response body may hold, in bytes: 5 MB unless set. */
+  readonly upstreamBytes?: number;
 };
 
 /** Each attempt's limit when neither the step nor its upstream sets one. */
@@ -223,7 +225,7 @@ async function call(
   const timeout = step.timeout ?? config.upstreams[step.upstream]?.timeout ?? defaultStepTimeout;
   for (let retry = 0; ; retry += 1) {
     progress.attempts = retry + 1;
-    const read = await attempt(built.value, timeout, options.fetch, clock, signal);
+    const read = await attempt(built.value, timeout, options, clock, signal);
     if (read.ok || retry >= step.retry.attempts || !retryable(read.error)) return read;
     const pause = (options.random ?? Math.random)() * retryBackoff * 2 ** retry;
     if (clock.now() + pause + timeout > deadline) return read;
@@ -238,7 +240,7 @@ function retryable(error: StepError): boolean {
 }
 
 /** Makes one attempt at a step's call and reads its answer, within `timeout`. */
-async function attempt(request: StepRequest, timeout: number, fetch: Fetch, clock: Clock, signal: AbortSignal): Promise<StepRead> {
+async function attempt(request: StepRequest, timeout: number, options: RunOptions, clock: Clock, signal: AbortSignal): Promise<StepRead> {
   const { url, ...init } = request;
   const attempt = new AbortController();
   const stop = () => attempt.abort();
@@ -249,21 +251,21 @@ async function attempt(request: StepRequest, timeout: number, fetch: Fetch, cloc
     return { ok: false, error: { code: 'upstream_timeout', message: `no answer within ${timeout}ms` } };
   });
   try {
-    return await Promise.race([send(url, init, fetch, attempt.signal), timedOut]);
+    return await Promise.race([send(url, init, options, attempt.signal), timedOut]);
   } finally {
     timer.abort();
     signal.removeEventListener('abort', stop);
   }
 }
 
-async function send(url: string, init: Omit<StepRequest, 'url'>, fetch: Fetch, signal: AbortSignal): Promise<StepRead> {
+async function send(url: string, init: Omit<StepRequest, 'url'>, options: RunOptions, signal: AbortSignal): Promise<StepRead> {
   let response: Response;
   try {
-    response = await fetch(url, { ...init, signal });
+    response = await options.fetch(url, { ...init, signal });
   } catch {
     return { ok: false, error: { code: 'upstream_unreachable', message: "the upstream couldn't be reached" } };
   }
-  return readResponse(response);
+  return readResponse(response, options.upstreamBytes);
 }
 
 /** Why a route failed: a step, or the route itself, such as a `respond` that shaped to nothing. */

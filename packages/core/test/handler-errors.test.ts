@@ -13,6 +13,13 @@ function handler(steps: Record<string, unknown>, respond: unknown = { user: '$us
   return { upstream, clock, handle: createHandler(result.config, { fetch: upstream.fetch, clock }) };
 }
 
+function handlerWith(limits: { requestBytes?: number; upstreamBytes?: number }) {
+  const result = validateConfig({ version: 1, upstreams: { api: { baseUrl: 'https://api.example.com' } }, routes: [{ path: '/home', method: 'POST', steps: { user: { upstream: 'api', path: '/me' } }, respond: { user: '$user' } }] });
+  assert.ok(result.ok);
+  const upstream = fakeUpstream();
+  return { upstream, handle: createHandler(result.config, { fetch: upstream.fetch, clock: fakeClock(), limits }) };
+}
+
 const post = (body?: string) =>
   new Request('https://bff.example.com/home', { method: 'POST', ...(body === undefined ? {} : { body, headers: { 'content-type': 'application/json' } }) });
 
@@ -150,4 +157,18 @@ test('a request body over 1 MB is answered 413, with no upstream called', async 
   await expectError(response, 413, { code: 'request_too_large', message: "the request's body is over 1 MB" });
   await settle();
   assert.equal(upstream.calls.length, 0);
+});
+
+test('limits changes the most a request and an upstream may send', async () => {
+  const { upstream, handle } = handlerWith({ requestBytes: 10, upstreamBytes: 2_000_000 });
+  await expectError(await handle(post('"123456789"'), { env }), 413, { code: 'request_too_large', message: "the request's body is over 10 bytes" });
+  const fits = handle(post('"12345678"'), { env });
+  await settle();
+  upstream.call('/me').reply(new Response('[]', { headers: { 'content-type': 'application/json', 'content-length': '2000001' } }));
+  await expectError(await fits, 502, { code: 'upstream_too_large', message: "the upstream's response is over 2 MB", step: 'user', status: 200 });
+});
+
+test('a limit left out keeps its default', async () => {
+  const { handle } = handlerWith({ upstreamBytes: 10 });
+  await expectError(await handle(post(`"${'a'.repeat(1_000_000)}"`), { env }), 413, { code: 'request_too_large', message: "the request's body is over 1 MB" });
 });
