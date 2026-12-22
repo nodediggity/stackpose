@@ -1,6 +1,7 @@
 import type { Config, Route } from './config.ts';
 import { dependencies } from './plan.ts';
 import { stepRequest } from './request.ts';
+import { shape } from './shape.ts';
 import { readResponse, type StepError } from './response.ts';
 
 /** What the core calls upstreams with: the platform's fetch, or a test's. */
@@ -70,4 +71,17 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
     throw error;
   }
   return { ok: true, results: Object.fromEntries(Object.keys(route.steps).map((name) => [name, results.get(name)])) };
+}
+
+/** Why a route failed: a step, or a `respond` that shaped to nothing. */
+export type RouteFailure = StepFailure | { readonly respond: StepError };
+
+export type RouteRun = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly failure: RouteFailure };
+
+/** Runs a validated route's steps, then shapes its `respond` from their results and the request. */
+export async function runRoute(config: Config, route: Route, input: RouteInput, options: { readonly fetch: Fetch }): Promise<RouteRun> {
+  const run = await runSteps(config, route, input, options);
+  if (!run.ok) return run;
+  const shaped = shape(route.respond, { ...run.results, request: input.request });
+  return shaped.ok ? shaped : { ok: false, failure: { respond: { message: shaped.error } } };
 }
