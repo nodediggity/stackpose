@@ -9,18 +9,24 @@ type Place = {
   readonly steps?: readonly string[];
   readonly route?: { readonly path: string; readonly method: Method };
   readonly env: boolean;
+  readonly forwarded: readonly string[];
 };
 
 type Found = Omit<Problem, 'path'> | undefined;
 
-export function checkUpstreamTemplates(headers: { readonly [name: string]: string } | undefined, at: Path, problems: Problem[]): void {
+export function checkUpstreamTemplates(
+  headers: { readonly [name: string]: string } | undefined,
+  forwarded: readonly string[],
+  at: Path,
+  problems: Problem[],
+): void {
   for (const [key, value] of Object.entries(headers ?? {})) {
-    checkTemplate(value, [...at, 'headers', key], { env: true }, problems);
+    checkTemplate(value, [...at, 'headers', key], { env: true, forwarded }, problems);
   }
 }
 
-export function checkRouteTemplates(route: Route, at: Path, problems: Problem[]): void {
-  const outside: Place = { steps: Object.keys(route.steps), route, env: false };
+export function checkRouteTemplates(route: Route, forwarded: readonly string[], at: Path, problems: Problem[]): void {
+  const outside: Place = { steps: Object.keys(route.steps), route, env: false, forwarded };
   const inHeaders: Place = { ...outside, env: true };
   for (const [name, step] of Object.entries(route.steps)) {
     const stepAt = [...at, 'steps', name];
@@ -107,7 +113,7 @@ function checkRequest(reference: Reference, place: Place): Found {
     return { message: `\${${reference.text}} reads an unknown part of the request`, hint: parts };
   }
   if (!oneName(rest)) return { message: `\${${reference.text}} must name one ${named[part].what}`, hint: `such as ${named[part].example}` };
-  if (part === 'headers') return undefined;
+  if (part === 'headers') return checkHeader(reference, rest[0] as string, place.forwarded);
   if (place.route === undefined) return notInUpstream(reference);
   if (part === 'params') return checkParam(reference, rest[0] as string, place.route.path);
   return undefined;
@@ -120,6 +126,12 @@ function checkParam(reference: Reference, name: string, routePath: string): Foun
     message: `\${${reference.text}} needs :${name} in the route's path`,
     hint: params.length === 0 ? `the route's path, ${routePath}, has no parameters` : `the route's parameters are ${listed(params)}`,
   };
+}
+
+function checkHeader(reference: Reference, name: string, forwarded: readonly string[]): Found {
+  const lower = name.toLowerCase();
+  if (forwarded.includes(lower)) return undefined;
+  return { message: `\${${reference.text}} reads a header not in forwardHeaders`, hint: `add "${lower}" to forwardHeaders` };
 }
 
 function oneName(path: readonly (string | number)[]): boolean {
