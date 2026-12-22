@@ -66,3 +66,11 @@ test('request, env and respond add no dependencies', () => {
   );
   assert.deepEqual(plan, { user: [], feed: [] });
 });
+
+test("a route's dependencies are worked out once, and can't be changed", () => {
+  const routeOf = route({ user: { upstream: 'api', path: '/me' }, feed: { upstream: 'api', path: '/feed/${user.id}' } });
+  const first = dependencies(routeOf);
+  assert.equal(dependencies(routeOf), first);
+  assert.ok(Object.isFrozen(first));
+  assert.ok(Object.isFrozen(first.feed));
+});
