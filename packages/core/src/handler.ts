@@ -17,6 +17,11 @@ export type HandlerOptions = {
    * promise it returns that rejects, is caught: metrics never change a response.
    */
   readonly onMetrics?: (report: RequestMetrics) => unknown;
+  /**
+   * Where each failed step, and each route that failed by itself, is written as one line of JSON: `console.warn` unless
+   * set, and nowhere when `null`. Lines hold only names, codes and times: never bodies, headers, URLs or `env`.
+   */
+  readonly log?: ((line: string) => void) | null;
 };
 
 /**
@@ -90,8 +95,9 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
   const forwarded = config.forwardHeaders ?? [];
   const healthPath = options.healthPath === undefined ? '/__stackpose/health' : options.healthPath;
   const clock = options.clock ?? platformClock;
+  const log = options.log === undefined ? (line: string) => console.warn(line) : options.log;
   /** What answering a request found out, for its metrics. */
-  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; health?: true };
+  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; health?: true; routeFailed?: true };
   const answer = async (request: Request, env: HandleContext['env'], seen: Seen, began: number): Promise<Response> => {
     const fail = (status: number, failure: Parameters<typeof errorResponse>[1], headers?: { readonly [name: string]: string }) => {
       seen.code = failure.error.code;
@@ -117,6 +123,7 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
     if (!read.ok) return fail(400, read, timing([]));
     const run = await runRoute(config, found.route, { request: read.value, env }, { ...options, signal: request.signal });
     seen.steps = run.steps;
+    if (!run.ok && run.failure.step === undefined) seen.routeFailed = true;
     if (!run.ok) return fail(failureStatus[run.failure.error.code], run.failure, timing(run.steps));
     const headers: Record<string, string> = { 'content-type': jsonType, 'cache-control': 'no-store', ...timing(run.steps) };
     if (run.partial.length === 0) return new Response(JSON.stringify(run.value), { status: 200, headers });
@@ -143,6 +150,22 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
         Promise.resolve(options.onMetrics(report)).catch(() => {});
       } catch {
         // Metrics never change a response.
+      }
+    }
+    if (log !== null && seen.code !== 'cancelled') {
+      const { route } = seen;
+      const { method } = request;
+      // JSON leaves out a status that is undefined.
+      const lines: Record<string, unknown>[] = seen.steps.flatMap(({ step, code, status, attempts, durationMs, outcome }) =>
+        outcome === 'failed' ? [{ msg: 'step failed', route, method, step, code, status, attempts, durationMs }] : [],
+      );
+      if (seen.routeFailed) lines.push({ msg: 'route failed', route, method, code: seen.code, durationMs: clock.now() - began });
+      for (const line of lines) {
+        try {
+          log(JSON.stringify(line));
+        } catch {
+          // Logging never changes a response.
+        }
       }
     }
     return request.method === 'HEAD' ? withoutBody(response) : response;
