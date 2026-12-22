@@ -8,7 +8,13 @@ import { readResponse, type RouteError, type StepError, type StepErrorCode, type
 /** What the core calls upstreams with: the platform's fetch, or a test's. */
 export type Fetch = (
   url: string,
-  init: { readonly method: string; readonly headers: { readonly [name: string]: string }; readonly body?: string; readonly signal: AbortSignal },
+  init: {
+    readonly method: string;
+    readonly headers: { readonly [name: string]: string };
+    readonly body?: string;
+    readonly redirect: 'manual';
+    readonly signal: AbortSignal;
+  },
 ) => Promise<Response>;
 
 /** Time, passed in so tests can move it by hand. */
@@ -261,7 +267,8 @@ async function attempt(request: StepRequest, timeout: number, options: RunOption
 async function send(url: string, init: Omit<StepRequest, 'url'>, options: RunOptions, signal: AbortSignal): Promise<StepRead> {
   let response: Response;
   try {
-    response = await options.fetch(url, { ...init, signal });
+    // A redirect could take the call, with its headers, to a host the config never named, so none is followed.
+    response = await options.fetch(url, { ...init, redirect: 'manual', signal });
   } catch {
     return { ok: false, error: { code: 'upstream_unreachable', message: "the upstream couldn't be reached" } };
   }
