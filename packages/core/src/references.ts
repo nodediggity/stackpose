@@ -2,7 +2,7 @@ import type { Method, Route } from './config.ts';
 import type { Path, Problem } from './problems.ts';
 import type { Json } from './schema.ts';
 import { closest, listed } from './suggest.ts';
-import { parseTemplate, type Reference } from './template.ts';
+import { parseTemplate, readReference, type Reference } from './template.ts';
 
 /** What a template may read where it is written. A part left out can't be read there. */
 type Place = {
@@ -40,6 +40,32 @@ export function checkRouteTemplates(route: Route, forwarded: readonly string[], 
     }
     if (step.body !== undefined) checkJson(step.body, [...stepAt, 'body'], outside, problems);
   }
+  checkRespond(route.respond, [...at, 'respond'], route, problems);
+}
+
+function checkRespond(node: Json, at: Path, route: Route, problems: Problem[]): void {
+  if (typeof node === 'string') {
+    if (!node.startsWith('$') || node.startsWith('$$') || node === '$' || node.startsWith('$.')) return;
+    const reference = readReference(node.slice(1));
+    const problem = reference && checkRespondReference(reference, node, route);
+    if (problem) problems.push({ path: at, ...problem });
+  } else if (Array.isArray(node)) node.forEach((item, index) => checkRespond(item, [...at, index], route, problems));
+  else if (typeof node === 'object' && node !== null) {
+    for (const [key, item] of Object.entries(node)) checkRespond(item, [...at, key], route, problems);
+  }
+}
+
+function checkRespondReference(reference: Reference, shown: string, route: Route): Found {
+  if (reference.root === 'env') return { message: `${shown} can't be read in respond`, hint: 'the response goes to the app, so it never carries secrets' };
+  if (reference.root !== 'request') return checkStep(reference, shown, { steps: Object.keys(route.steps) });
+  const [part, ...rest] = reference.path;
+  const parts = 'expected request.params or request.query';
+  if (part === undefined) return { message: `${shown} must name a part of the request`, hint: parts };
+  if (part === 'headers') return { message: `${shown} can't be read in respond`, hint: "the response goes to the app, so it never carries the caller's credentials" };
+  if (part === 'body') return { message: `${shown} can't be read in respond`, hint: 'respond returns what the upstreams said, from the steps' };
+  if (part !== 'params' && part !== 'query') return { message: `${shown} reads an unknown part of the request`, hint: parts };
+  if (!oneName(rest)) return { message: `${shown} must name one ${named[part].what}`, hint: `such as $${named[part].example.slice(2, -1)}` };
+  return part === 'params' ? checkParam(shown, rest[0] as string, route.path) : undefined;
 }
 
 function checkDotSegments(text: string, at: Path, problems: Problem[]): void {
@@ -74,31 +100,32 @@ function checkTemplate(text: string, at: Path, place: Place, problems: Problem[]
 }
 
 function checkReference(reference: Reference, place: Place): Found {
-  if (reference.root === 'request') return checkRequest(reference, place);
-  if (reference.root === 'env') return checkEnv(reference, place);
-  return checkStep(reference, place);
+  const shown = `\${${reference.text}}`;
+  if (reference.root === 'request') return checkRequest(reference, shown, place);
+  if (reference.root === 'env') return checkEnv(reference, shown, place);
+  return checkStep(reference, shown, place);
 }
 
-const notInUpstream = (reference: Reference): Found => ({
-  message: `\${${reference.text}} can't be read in an upstream's headers`,
+const notInUpstream = (shown: string): Found => ({
+  message: `${shown} can't be read in an upstream's headers`,
   hint: "they apply to every route, so they read only env and request.headers; use a step's headers for the rest",
 });
 
-function checkStep(reference: Reference, place: Place): Found {
-  if (place.steps === undefined) return notInUpstream(reference);
+function checkStep(reference: Reference, shown: string, place: Pick<Place, 'steps'>): Found {
+  if (place.steps === undefined) return notInUpstream(shown);
   if (place.steps.includes(reference.root)) return undefined;
   const suggestion = closest(reference.root, place.steps);
   return {
-    message: `\${${reference.text}} refers to unknown step "${reference.root}"`,
+    message: `${shown} refers to unknown step "${reference.root}"`,
     hint: suggestion === undefined ? `the steps in this route are ${listed(place.steps)}` : `did you mean "${suggestion}"?`,
   };
 }
 
-function checkEnv(reference: Reference, place: Place): Found {
+function checkEnv(reference: Reference, shown: string, place: Place): Found {
   if (!place.env) {
-    return { message: `\${${reference.text}} can only be read in headers`, hint: 'secrets go in headers, so they never appear in URLs, queries or bodies' };
+    return { message: `${shown} can only be read in headers`, hint: 'secrets go in headers, so they never appear in URLs, queries or bodies' };
   }
-  if (!oneName(reference.path)) return { message: `\${${reference.text}} must name one variable`, hint: 'such as ${env.API_KEY}' };
+  if (!oneName(reference.path)) return { message: `${shown} must name one variable`, hint: 'such as ${env.API_KEY}' };
   return undefined;
 }
 
@@ -108,41 +135,41 @@ const named = {
   headers: { what: 'header', example: '${request.headers.authorization}' },
 } as const;
 
-function checkRequest(reference: Reference, place: Place): Found {
+function checkRequest(reference: Reference, shown: string, place: Place): Found {
   const [part, ...rest] = reference.path;
   const parts = 'expected request.params, request.query, request.headers or request.body';
-  if (part === undefined) return { message: `\${${reference.text}} must name a part of the request`, hint: parts };
+  if (part === undefined) return { message: `${shown} must name a part of the request`, hint: parts };
   if (part === 'body') {
-    if (place.route === undefined) return notInUpstream(reference);
+    if (place.route === undefined) return notInUpstream(shown);
     const { method } = place.route;
     if (method === 'GET' || method === 'HEAD') {
-      return { message: `\${${reference.text}} can't be read in a ${method} route`, hint: `${method} requests have no body` };
+      return { message: `${shown} can't be read in a ${method} route`, hint: `${method} requests have no body` };
     }
     return undefined;
   }
   if (part !== 'params' && part !== 'query' && part !== 'headers') {
-    return { message: `\${${reference.text}} reads an unknown part of the request`, hint: parts };
+    return { message: `${shown} reads an unknown part of the request`, hint: parts };
   }
-  if (!oneName(rest)) return { message: `\${${reference.text}} must name one ${named[part].what}`, hint: `such as ${named[part].example}` };
-  if (part === 'headers') return checkHeader(reference, rest[0] as string, place.forwarded);
-  if (place.route === undefined) return notInUpstream(reference);
-  if (part === 'params') return checkParam(reference, rest[0] as string, place.route.path);
+  if (!oneName(rest)) return { message: `${shown} must name one ${named[part].what}`, hint: `such as ${named[part].example}` };
+  if (part === 'headers') return checkHeader(shown, rest[0] as string, place.forwarded);
+  if (place.route === undefined) return notInUpstream(shown);
+  if (part === 'params') return checkParam(shown, rest[0] as string, place.route.path);
   return undefined;
 }
 
-function checkParam(reference: Reference, name: string, routePath: string): Found {
+function checkParam(shown: string, name: string, routePath: string): Found {
   const params = [...routePath.matchAll(/:([A-Za-z_][A-Za-z0-9_]*)/g)].map((match) => match[1] as string);
   if (params.includes(name)) return undefined;
   return {
-    message: `\${${reference.text}} needs :${name} in the route's path`,
+    message: `${shown} needs :${name} in the route's path`,
     hint: params.length === 0 ? `the route's path, ${routePath}, has no parameters` : `the route's parameters are ${listed(params)}`,
   };
 }
 
-function checkHeader(reference: Reference, name: string, forwarded: readonly string[]): Found {
+function checkHeader(shown: string, name: string, forwarded: readonly string[]): Found {
   const lower = name.toLowerCase();
   if (forwarded.includes(lower)) return undefined;
-  return { message: `\${${reference.text}} reads a header not in forwardHeaders`, hint: `add "${lower}" to forwardHeaders` };
+  return { message: `${shown} reads a header not in forwardHeaders`, hint: `add "${lower}" to forwardHeaders` };
 }
 
 function oneName(path: readonly (string | number)[]): boolean {

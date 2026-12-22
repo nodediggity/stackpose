@@ -21,7 +21,7 @@ const full = {
         recs: { upstream: 'recs', path: '/for/${user.id}', headers: { 'accept-language': 'en' }, timeout: '1.5s', onError: 'default', default: [] },
         exists: { upstream: 'api', path: '/ping', method: 'HEAD', onError: 'omit' },
       },
-      respond: { name: '$user.name', recs: { $map: '$recs.items', as: { id: '$item.id' } } },
+      respond: { name: '$user.name', recs: { $map: '$recs.items', to: { id: '$.id' } } },
     },
     { path: '/posts/:id/like', method: 'POST', steps: { like: { upstream: 'api', path: '/posts/${request.params.id}/likes', method: 'POST', body: { liked: true } } }, respond: null },
   ],
