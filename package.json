@@ -7,7 +7,7 @@
   "workspaces": ["packages/*"],
   "scripts": {
     "build": "tsc -b",
-    "test": "tsc -b && node --conditions=@stackpose/source --test \"packages/*/test/**/*.test.ts\" \"test/**/*.test.ts\"",
+    "test": "tsc -b && node --conditions=@stackpose/source --test --test-timeout=5000 \"packages/*/test/**/*.test.ts\" \"test/**/*.test.ts\"",
     "schema": "node --conditions=@stackpose/source scripts/write-schema.ts"
   },
   "devDependencies": {
