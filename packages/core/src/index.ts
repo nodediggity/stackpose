@@ -19,4 +19,5 @@ export { renderJson, renderPath, renderText, type Rendered, type Values } from '
 export { stepRequest, type StepRequest } from './request.ts';
 export { readResponse, type RouteError, type RouteErrorCode, type StepError, type StepErrorCode, type StepRead } from './response.ts';
 export { defaultRouteTimeout, defaultStepTimeout, platformClock, retryBackoff, runRoute, runSteps, type Clock, type Fetch, type PartialStep, type RouteFailure, type RouteInput, type RouteRun, type RunOptions, type StepFailure, type StepsRun } from './run.ts';
+export { routeTable, type RouteMatch, type RouteTable } from './routes.ts';
 export { shape } from './shape.ts';
