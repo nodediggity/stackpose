@@ -49,3 +49,14 @@ test('a respond with no value is reported', () => {
     assert.deepEqual(shape(respond, values), { ok: false, error: 'respond has no value' });
   }
 });
+
+test('$$ at the start of a string or a key writes a literal $', () => {
+  assert.deepEqual(shaped({ price: '$$5', total: '$$$user.id', $$ref: '#/a', $$$$x: 1, cost: 'only $$5' }), {
+    price: '$5',
+    total: '$$user.id',
+    $ref: '#/a',
+    $$$x: 1,
+    cost: 'only $$5',
+  });
+  assert.equal(shaped('$$'), '$');
+});
