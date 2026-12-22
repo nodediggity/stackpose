@@ -28,6 +28,40 @@ export function renderJson(body: Json, values: Values): Rendered<unknown> {
   }
 }
 
+/**
+ * Renders a step's path. Every value is encoded so it stays within one segment, a missing value is an error,
+ * and so is a value that makes a "." or ".." segment, which would move the call out of its place.
+ */
+export function renderPath(text: string, values: Values): Rendered<string> {
+  const template = parsed(text);
+  if (!template.ok) return template;
+  let path = '';
+  const filled: { readonly start: number; readonly end: number; readonly text: string }[] = [];
+  for (const part of template.value) {
+    if (typeof part === 'string') {
+      path += part;
+      continue;
+    }
+    const value = resolve(part, values);
+    if (missing(value)) return { ok: false, error: `no value for \${${part.text}}` };
+    const start = path.length;
+    path += encodeURIComponent(asText(value));
+    filled.push({ start, end: path.length, text: part.text });
+  }
+  const queryAt = path.search(/[?#]/);
+  let start = 0;
+  for (const segment of (queryAt === -1 ? path : path.slice(0, queryAt)).split('/')) {
+    const end = start + segment.length;
+    if (/^(\.|%2e){1,2}$/i.test(segment)) {
+      const culprit = filled.find((value) => value.start >= start && value.end <= end);
+      const error = culprit ? `\${${culprit.text}} makes a "." or ".." segment in the path` : 'the path has a "." or ".." segment';
+      return { ok: false, error };
+    }
+    start = end + 1;
+  }
+  return { ok: true, value: path };
+}
+
 class RenderError extends Error {}
 
 function renderNode(node: Json, values: Values): unknown {
