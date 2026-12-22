@@ -22,7 +22,7 @@ test('steps that read nothing start together, and each result is kept by name', 
   upstream.call('/recs/u1').answer(200, ['r1']);
   upstream.call('/feed').answer(200, { items: [1] });
 
-  assert.deepEqual(await running, { ok: true, results: { user: { id: 'u1' }, feed: { items: [1] }, recs: ['r1'] } });
+  assert.deepEqual(await running, { ok: true, results: { user: { id: 'u1' }, feed: { items: [1] }, recs: ['r1'] }, partial: [] });
 });
 
 test('a step starts only when every step it reads has finished, and no later', async () => {
@@ -45,7 +45,7 @@ test('a step starts only when every step it reads has finished, and no later', a
 
   upstream.call('/both').answer(204);
   upstream.call('/slow').answer(200, 'done');
-  assert.deepEqual(await running, { ok: true, results: { a: { id: 1 }, b: { id: 2 }, slow: 'done', both: undefined } });
+  assert.deepEqual(await running, { ok: true, results: { a: { id: 1 }, b: { id: 2 }, slow: 'done', both: undefined }, partial: [] });
 });
 
 test('a step is sent with its method, headers and body, and the request and env are read', async () => {
@@ -63,7 +63,7 @@ test('a step is sent with its method, headers and body, and the request and env 
   assert.equal(call.init.body, '{"by":"ada"}');
   assert.ok(call.init.signal instanceof AbortSignal);
   call.answer(201, { liked: true });
-  assert.deepEqual(await running, { ok: true, results: { like: { liked: true } } });
+  assert.deepEqual(await running, { ok: true, results: { like: { liked: true } }, partial: [] });
 });
 
 const threeSteps = () =>

@@ -127,11 +127,12 @@
                   "description": "Sent as JSON. Not allowed with GET or HEAD."
                 },
                 "onError": {
-                  "description": "What happens when the step fails: fail the route, omit the step, or use default.",
+                  "description": "What happens when the step fails: fail the route, omit the step, use default, or give null and report it as partial.",
                   "enum": [
                     "fail",
                     "omit",
-                    "default"
+                    "default",
+                    "partial"
                   ],
                   "default": "fail"
                 },

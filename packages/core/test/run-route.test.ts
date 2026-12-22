@@ -61,6 +61,7 @@ test("the route's response is shaped from every step's result", async () => {
       ],
       recommendations: ['r1', 'r2'],
     },
+    partial: [],
   });
 });
 
@@ -70,7 +71,7 @@ test("respond reads the request, and a respond with no value is the route's own 
   const running = runRoute(config, config.routes[0]!, { request: { params: { id: '7' }, query: {}, headers: {} }, env: {} }, { fetch: upstream.fetch });
   await settle();
   upstream.call('/me').answer(200, { name: 'Ada' });
-  assert.deepEqual(await running, { ok: true, value: { id: '7', name: 'Ada' } });
+  assert.deepEqual(await running, { ok: true, value: { id: '7', name: 'Ada' }, partial: [] });
 
   const empty = routeConfig({ user: { upstream: 'api', path: '/me' } }, '$user.missing');
   const again = fakeUpstream();
@@ -111,5 +112,6 @@ test('the starter route runs end to end against a fake upstream', async () => {
       latestPosts: [{ id: 1, title: 'sunt aut' }],
       albums: [{ title: 'quidem' }],
     },
+    partial: [],
   });
 });

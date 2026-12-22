@@ -35,7 +35,7 @@ export const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'] as cons
 
 export type Method = (typeof methods)[number];
 
-export const errorPolicies = ['fail', 'omit', 'default'] as const;
+export const errorPolicies = ['fail', 'omit', 'default', 'partial'] as const;
 
 export type ErrorPolicy = (typeof errorPolicies)[number];
 
@@ -147,7 +147,7 @@ function step(declaredUpstreams: readonly string[]) {
       query: optional(describe(record(scalar()), 'Query values. Strings may use ${...} references.')),
       headers: optional(headers),
       body: optional(describe(json(), 'Sent as JSON. Not allowed with GET or HEAD.')),
-      onError: withDefault(describe(oneOf(errorPolicies), 'What happens when the step fails: fail the route, omit the step, or use default.'), 'fail'),
+      onError: withDefault(describe(oneOf(errorPolicies), 'What happens when the step fails: fail the route, omit the step, use default, or give null and report it as partial.'), 'fail'),
       default: optional(describe(json(), 'The step\'s value when it fails, with onError: default.')),
       timeout: optional(describe(duration(), 'How long each attempt may take.')),
       retry: withDefault(

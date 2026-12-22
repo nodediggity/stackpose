@@ -3,7 +3,7 @@ import { dependencies } from './plan.ts';
 import { stepRequest } from './request.ts';
 import { shape } from './shape.ts';
 import type { Values } from './render.ts';
-import { readResponse, type RouteError, type StepError, type StepRead } from './response.ts';
+import { readResponse, type RouteError, type StepError, type StepErrorCode, type StepRead } from './response.ts';
 
 /** What the core calls upstreams with: the platform's fetch, or a test's. */
 export type Fetch = (
@@ -16,8 +16,11 @@ export type RouteInput = { readonly request: unknown; readonly env: { readonly [
 
 export type StepFailure = { readonly step: string; readonly error: StepError };
 
+/** A step that failed with `onError: partial`: its value is null, and the app is told. */
+export type PartialStep = { readonly step: string; readonly code: StepErrorCode; readonly status?: number };
+
 export type StepsRun =
-  | { readonly ok: true; readonly results: { readonly [step: string]: unknown } }
+  | { readonly ok: true; readonly results: { readonly [step: string]: unknown }; readonly partial: readonly PartialStep[] }
   | { readonly ok: false; readonly failure: StepFailure };
 
 class Failed extends Error {
@@ -33,6 +36,7 @@ class Failed extends Error {
 export async function runSteps(config: Config, route: Route, input: RouteInput, options: { readonly fetch: Fetch }): Promise<StepsRun> {
   const reads = dependencies(route);
   const results = new Map<string, unknown>();
+  const partial = new Map<string, PartialStep>();
   const started = new Map<string, Promise<void>>();
   const controller = new AbortController();
 
@@ -51,9 +55,20 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
     if (step === undefined || controller.signal.aborted) return;
     const values = { ...Object.fromEntries(results), request: input.request, env: input.env };
     const read = await call(config, step, values, options.fetch, controller.signal);
-    if (read.ok) results.set(name, read.value);
-    else if (step.onError === 'default') results.set(name, step.default);
-    else if (step.onError !== 'omit') throw new Failed({ step: name, error: read.error });
+    if (read.ok) return void results.set(name, read.value);
+    switch (step.onError) {
+      case 'fail':
+        throw new Failed({ step: name, error: read.error });
+      case 'omit':
+        return;
+      case 'default':
+        return void results.set(name, step.default);
+      case 'partial': {
+        const { code, status } = read.error;
+        results.set(name, null);
+        partial.set(name, status === undefined ? { step: name, code } : { step: name, code, status });
+      }
+    }
   };
 
   try {
@@ -63,7 +78,12 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
     if (error instanceof Failed) return { ok: false, failure: error.failure };
     throw error;
   }
-  return { ok: true, results: Object.fromEntries(Object.keys(route.steps).map((name) => [name, results.get(name)])) };
+  const names = Object.keys(route.steps);
+  return {
+    ok: true,
+    results: Object.fromEntries(names.map((name) => [name, results.get(name)])),
+    partial: names.flatMap((name) => partial.get(name) ?? []),
+  };
 }
 
 /** Makes one step's call and reads its answer. */
@@ -83,12 +103,15 @@ async function call(config: Config, step: Step, values: Values, fetch: Fetch, si
 /** Why a route failed: a step, or the route itself, such as a `respond` that shaped to nothing. */
 export type RouteFailure = { readonly step?: string; readonly error: RouteError };
 
-export type RouteRun = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly failure: RouteFailure };
+export type RouteRun =
+  | { readonly ok: true; readonly value: unknown; readonly partial: readonly PartialStep[] }
+  | { readonly ok: false; readonly failure: RouteFailure };
 
 /** Runs a validated route's steps, then shapes its `respond` from their results and the request. */
 export async function runRoute(config: Config, route: Route, input: RouteInput, options: { readonly fetch: Fetch }): Promise<RouteRun> {
   const run = await runSteps(config, route, input, options);
   if (!run.ok) return run;
   const shaped = shape(route.respond, { ...run.results, request: input.request });
-  return shaped.ok ? shaped : { ok: false, failure: { error: { code: 'empty_response', message: shaped.error } } };
+  if (!shaped.ok) return { ok: false, failure: { error: { code: 'empty_response', message: shaped.error } } };
+  return { ok: true, value: shaped.value, partial: run.partial };
 }
