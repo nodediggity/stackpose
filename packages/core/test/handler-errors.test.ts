@@ -76,3 +76,13 @@ test("a request body that isn't valid JSON gives 400, calling no upstream", asyn
   await expectError(await handle(post('{"a":'), { env }), 400, { code: 'invalid_json', message: "the request's body is not valid JSON" });
   assert.equal(upstream.calls.length, 0);
 });
+
+test("a request the app abandons stops its steps and is answered 499, which no app sees", async () => {
+  const { upstream, handle } = handler({ user: { upstream: 'api', path: '/me' } });
+  const app = new AbortController();
+  const responding = handle(new Request('https://bff.example.com/home', { method: 'POST', signal: app.signal }), { env });
+  await settle();
+  app.abort();
+  await expectError(await responding, 499, { code: 'cancelled', message: 'the request was cancelled' });
+  assert.equal(upstream.call('/me').aborted, true);
+});

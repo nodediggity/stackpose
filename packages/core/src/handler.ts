@@ -76,7 +76,7 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
     if (found.kind === 'invalid_path') return errorResponse(400, { error: { code: 'invalid_request', message: "the path isn't valid percent-encoding" } });
     const read = await readRequest(request, found.params, forwarded);
     if (!read.ok) return errorResponse(400, read);
-    const run = await runRoute(config, found.route, { request: read.value, env }, options);
+    const run = await runRoute(config, found.route, { request: read.value, env }, { ...options, signal: request.signal });
     if (!run.ok) return errorResponse(failureStatus[run.failure.error.code], run.failure);
     const headers: Record<string, string> = { 'content-type': jsonType, 'cache-control': 'no-store' };
     if (run.partial.length === 0) return new Response(JSON.stringify(run.value), { status: 200, headers });
