@@ -76,10 +76,24 @@ export type ConfigResult = { readonly ok: true; readonly config: Config } | { re
 
 const headerName = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
+const neverForwarded = ['connection', 'keep-alive', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'proxy-authorization', 'proxy-authenticate', 'host'];
+
+/** Headers a config can't write: `fetch` and the platform set them, or they belong to one connection. */
+const neverSent = [...neverForwarded, 'content-length'];
+
+function checkSentHeader(name: string): Omit<Problem, 'path'> | undefined {
+  if (!headerName.test(name)) return { message: 'is not a valid header name' };
+  const lower = name.toLowerCase();
+  if (lower === 'host') return { message: "can't be set", hint: "each upstream's host comes from its baseUrl" };
+  if (lower === 'content-length') return { message: "can't be set", hint: 'it is worked out from the body' };
+  if (neverSent.includes(lower)) return { message: "can't be set", hint: 'it belongs to one connection, so stackpose never sends it' };
+  return undefined;
+}
+
 const headers = describe(
   record(string({ suggestQuotes: true }), {
-    checkKey: (name) => (headerName.test(name) ? undefined : { message: 'is not a valid header name' }),
-    keysJson: { pattern: headerName.source },
+    checkKey: checkSentHeader,
+    keysJson: { pattern: headerName.source, not: { enum: neverSent } },
   }),
   'Headers to send. Values may use ${...} references.',
 );
@@ -96,7 +110,6 @@ const baseUrl = refine(string(), { pattern: '^[hH][tT][tT][pP][sS]?://[^?#]*$' }
   return { value: url.href.replace(/\/+$/, '') };
 });
 
-const neverForwarded = ['connection', 'keep-alive', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'proxy-authorization', 'proxy-authenticate', 'host'];
 
 const forwardHeader = refine(string(), { pattern: headerName.source, not: { enum: neverForwarded } }, (name) => {
   if (!headerName.test(name)) return { message: 'is not a valid header name' };
