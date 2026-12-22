@@ -8,6 +8,8 @@ export type HandlerOptions = {
   readonly fetch: Fetch;
   readonly clock?: Clock;
   readonly random?: () => number;
+  /** Whether responses to a route say how long each step took, in `Server-Timing`. On unless `false`. */
+  readonly serverTiming?: boolean;
   /** Where the health check answers, `/__stackpose/health` unless moved; `null` turns it off. */
   readonly healthPath?: string | null;
 };
@@ -81,12 +83,13 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
     if (found.kind === 'method_not_allowed') return notAllowed(found.allow);
     if (found.kind === 'invalid_path') return errorResponse(400, { error: { code: 'invalid_request', message: "the path isn't valid percent-encoding" } });
     const began = clock.now();
-    const timing = (steps: readonly StepReport[]) => serverTiming(steps, clock.now() - began);
+    const timing = (steps: readonly StepReport[]): Record<string, string> =>
+      options.serverTiming === false ? {} : { 'server-timing': serverTiming(steps, clock.now() - began) };
     const read = await readRequest(request, found.params, forwarded);
-    if (!read.ok) return errorResponse(400, read, { 'server-timing': timing([]) });
+    if (!read.ok) return errorResponse(400, read, timing([]));
     const run = await runRoute(config, found.route, { request: read.value, env }, { ...options, signal: request.signal });
-    if (!run.ok) return errorResponse(failureStatus[run.failure.error.code], run.failure, { 'server-timing': timing(run.steps) });
-    const headers: Record<string, string> = { 'content-type': jsonType, 'cache-control': 'no-store', 'server-timing': timing(run.steps) };
+    if (!run.ok) return errorResponse(failureStatus[run.failure.error.code], run.failure, timing(run.steps));
+    const headers: Record<string, string> = { 'content-type': jsonType, 'cache-control': 'no-store', ...timing(run.steps) };
     if (run.partial.length === 0) return new Response(JSON.stringify(run.value), { status: 200, headers });
     headers['x-stackpose-partial'] = 'true';
     const isMap = typeof run.value === 'object' && run.value !== null && !Array.isArray(run.value);
