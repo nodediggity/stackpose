@@ -25,7 +25,7 @@ function shapeNode(node: Json, values: Values, item: Item): unknown {
       return source.map((each) => shapeNode(map.to ?? null, values, { value: each }) ?? null);
     }
     for (const [name, apply] of Object.entries(functions)) {
-      if (Object.hasOwn(map, name)) return apply(shapeNode(map[name] ?? null, values, item));
+      if (Object.hasOwn(map, name)) return apply(shapeNode(map[name] ?? null, values, item), map);
     }
     const entries = Object.entries(map).map(([key, entry]) => [key.startsWith('$$') ? key.slice(1) : key, shapeNode(entry, values, item)] as const);
     return Object.fromEntries(entries.filter(([, value]) => value !== undefined));
@@ -33,10 +33,20 @@ function shapeNode(node: Json, values: Values, item: Item): unknown {
   return node;
 }
 
-/** The shaping functions. Each gets its value already shaped, and returns undefined for input it can't handle. */
-const functions: { readonly [name: string]: (input: unknown) => unknown } = {
+type FunctionMap = { readonly [key: string]: Json };
+
+/**
+ * The shaping functions. Each gets its value already shaped, and the map it was written in for its other keys, and
+ * returns undefined for input it can't handle.
+ */
+const functions: { readonly [name: string]: (input: unknown, map: FunctionMap) => unknown } = {
   $first: (input) => (Array.isArray(input) ? (input[0] ?? undefined) : undefined),
   $count: (input) => (Array.isArray(input) ? input.length : undefined),
+  $filter: (input, map) => {
+    if (!Array.isArray(input)) return undefined;
+    const where = Object.entries((map.where ?? {}) as FunctionMap).map(([key, wanted]) => [readReference(key), wanted] as const);
+    return input.filter((each) => where.every(([reference, wanted]) => reference !== undefined && readPath(each, [reference.root, ...reference.path]) === wanted));
+  },
 };
 
 function read(text: string, values: Values, item: Item): unknown {
