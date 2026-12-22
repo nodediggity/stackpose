@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createHandler, validateConfig } from '@stackpose/core';
+import { fakeClock, fakeUpstream, settle } from './fake-upstream.ts';
+
+const env = {};
+
+function handler(steps: Record<string, unknown>, respond: unknown = { user: '$user' }, route: Record<string, unknown> = {}) {
+  const result = validateConfig({ version: 1, upstreams: { api: { baseUrl: 'https://api.example.com' } }, routes: [{ path: '/home', method: 'POST', steps, respond, ...route }] });
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.problems));
+  const upstream = fakeUpstream();
+  const clock = fakeClock();
+  return { upstream, clock, handle: createHandler(result.config, { fetch: upstream.fetch, clock }) };
+}
+
+const post = (body?: string) =>
+  new Request('https://bff.example.com/home', { method: 'POST', ...(body === undefined ? {} : { body, headers: { 'content-type': 'application/json' } }) });
+
+async function expectError(response: Response, status: number, error: Record<string, unknown>) {
+  assert.equal(response.status, status);
+  assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8');
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), { error });
+}
+
+test("an upstream's error status gives 502, naming the step and the status, never the upstream's body", async () => {
+  const { upstream, handle } = handler({ user: { upstream: 'api', path: '/me' } });
+  const responding = handle(post(), { env });
+  await settle();
+  upstream.call('/me').answer(503, { secret: 'internal stack trace' });
+  await expectError(await responding, 502, { code: 'upstream_status', message: 'the upstream answered 503', step: 'user', status: 503 });
+});
+
+test('an unreachable upstream, an invalid answer and a missing value give 502', async () => {
+  const unreachable = handler({ user: { upstream: 'api', path: '/me' } });
+  let responding = unreachable.handle(post(), { env });
+  await settle();
+  unreachable.upstream.call('/me').fail(new TypeError('fetch failed: https://internal.example'));
+  await expectError(await responding, 502, { code: 'upstream_unreachable', message: "the upstream couldn't be reached", step: 'user' });
+
+  const invalid = handler({ user: { upstream: 'api', path: '/me' } });
+  responding = invalid.handle(post(), { env });
+  await settle();
+  invalid.upstream.call('/me').reply(new Response('<html>oops', { headers: { 'content-type': 'application/json' } }));
+  await expectError(await responding, 502, { code: 'upstream_invalid_response', message: 'the upstream sent invalid JSON', step: 'user', status: 200 });
+
+  const missing = handler({ user: { upstream: 'api', path: '/me' }, feed: { upstream: 'api', path: '/feed/${user.id}' } });
+  responding = missing.handle(post(), { env });
+  await settle();
+  missing.upstream.call('/me').answer(200, { name: 'Ada' });
+  await expectError(await responding, 502, { code: 'missing_value', message: 'path: no value for ${user.id}', step: 'feed' });
+});
+
+test('a timeout and a spent budget give 504', async () => {
+  const timeout = handler({ user: { upstream: 'api', path: '/me', timeout: '1s' } });
+  let responding = timeout.handle(post(), { env });
+  await timeout.clock.advance(1_000);
+  await expectError(await responding, 504, { code: 'upstream_timeout', message: 'no answer within 1000ms', step: 'user' });
+
+  const budget = handler({ user: { upstream: 'api', path: '/me', onError: 'omit' } }, { user: '$user' }, { timeout: '2s' });
+  responding = budget.handle(post(), { env });
+  await budget.clock.advance(2_000);
+  await expectError(await responding, 504, { code: 'budget_exceeded', message: 'no response within 2000ms' });
+});
+
+test('respond with no value gives 502', async () => {
+  const { upstream, handle } = handler({ user: { upstream: 'api', path: '/me', onError: 'omit' } }, '$user');
+  const responding = handle(post(), { env });
+  await settle();
+  upstream.call('/me').answer(500);
+  await expectError(await responding, 502, { code: 'empty_response', message: 'respond has no value' });
+});
+
+test("a request body that isn't valid JSON gives 400, calling no upstream", async () => {
+  const { upstream, handle } = handler({ user: { upstream: 'api', path: '/me' } });
+  await expectError(await handle(post('{"a":'), { env }), 400, { code: 'invalid_json', message: "the request's body is not valid JSON" });
+  assert.equal(upstream.calls.length, 0);
+});

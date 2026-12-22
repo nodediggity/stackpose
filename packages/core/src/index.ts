@@ -14,7 +14,7 @@ export {
 export { dependencies, type Dependencies } from './plan.ts';
 export { formatPath, type Path, type Problem } from './problems.ts';
 export type { Json, JsonSchema } from './schema.ts';
-export { createHandler, type Handle, type HandleContext, type HandlerOptions } from './handler.ts';
+export { createHandler, failureStatus, type Handle, type HandleContext, type HandlerOptions } from './handler.ts';
 export { readRequest, type IncomingRead, type IncomingRequest } from './incoming.ts';
 export { parseTemplate, type Reference, type Template, type TemplateResult } from './template.ts';
 export { renderJson, renderPath, renderText, type Rendered, type Values } from './render.ts';
