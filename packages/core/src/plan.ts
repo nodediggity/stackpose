@@ -4,15 +4,24 @@ import { parseTemplate } from './template.ts';
 
 export type Dependencies = { readonly [step: string]: readonly string[] };
 
+/** Validated routes are frozen, so what they read never changes and is worked out once. */
+const workedOut = new WeakMap<Route, Dependencies>();
+
 /** The steps each step reads, in the order the route writes them. Reads a validated route. */
 export function dependencies(route: Route): Dependencies {
+  const known = workedOut.get(route);
+  if (known !== undefined) return known;
   const names = Object.keys(route.steps);
-  return Object.fromEntries(
-    Object.entries(route.steps).map(([name, step]) => {
-      const read = new Set(readsOf(step));
-      return [name, names.filter((other) => read.has(other))];
-    }),
+  const found: Dependencies = Object.freeze(
+    Object.fromEntries(
+      Object.entries(route.steps).map(([name, step]) => {
+        const read = new Set(readsOf(step));
+        return [name, Object.freeze(names.filter((other) => read.has(other)))];
+      }),
+    ),
   );
+  workedOut.set(route, found);
+  return found;
 }
 
 function* readsOf(step: Step): Generator<string> {
