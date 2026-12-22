@@ -150,3 +150,19 @@ test("the design's retries and needs get their own hints", () => {
     { path: at('needs'), message: 'is not a known key', hint: 'steps run after the steps their ${...} references name, so needs is not used' },
   ]);
 });
+
+test('a route can have at most 20 steps', () => {
+  const steps = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`s${i + 1}`, step]));
+  assert.ok(validateConfig(withSteps(steps(20))).ok);
+  assert.deepEqual(problemsOf(withSteps(steps(21))), [
+    { path: ['routes', 0, 'steps'], message: 'has 21 steps', hint: 'a route can have at most 20' },
+  ]);
+});
+
+test('a route with too many steps still reports the problems inside them', () => {
+  const steps = Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`s${i + 1}`, step]));
+  assert.deepEqual(problemsOf(withSteps({ ...steps, s1: { upstream: 'api' } })), [
+    { path: ['routes', 0, 'steps'], message: 'has 21 steps', hint: 'a route can have at most 20' },
+    { path: ['routes', 0, 'steps', 's1', 'path'], message: 'is required' },
+  ]);
+});

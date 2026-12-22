@@ -56,6 +56,9 @@ const structuralMistakes: Record<string, unknown> = {
   'a route with no steps': changed((c) => (c.routes[0].steps = {})),
   'a step name starting with a digit': changed((c) => (c.routes[0].steps['2fa'] = c.routes[0].steps.user)),
   'a step named request': changed((c) => (c.routes[0].steps.request = c.routes[0].steps.user)),
+  'a route with 21 steps': changed((c) => {
+    for (let i = 1; i <= 21; i += 1) c.routes[0].steps[`s${i}`] = { upstream: 'api', path: '/me' };
+  }),
   "the design's retries": changed((c) => (c.routes[0].steps.user.retries = 2)),
   'a query value that is a list': changed((c) => (c.routes[0].steps.user.query = { ids: [1, 2] })),
   'an unknown onError': changed((c) => (c.routes[0].steps.user.onError = 'ignore')),

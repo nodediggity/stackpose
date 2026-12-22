@@ -143,6 +143,8 @@ export function literal<const T extends string | number | boolean>(expected: T):
 type RecordOptions = {
   /** Names what the map holds, when it needs at least one. */
   readonly atLeastOne?: string;
+  /** The most entries the map may have, with what it holds in the plural and where the rule applies. */
+  readonly atMost?: { readonly count: number; readonly nouns: string; readonly within: string };
   /** Returns a problem for a key that isn't allowed. */
   readonly checkKey?: (key: string) => Omit<Problem, 'path'> | undefined;
   /** The keys allowed, as JSON Schema, which `checkKey` checks. */
@@ -155,6 +157,7 @@ export function record<T>(item: Schema<T>, options: RecordOptions = {}): Schema<
       type: 'object',
       additionalProperties: item.json,
       ...(options.atLeastOne === undefined ? {} : { minProperties: 1 }),
+      ...(options.atMost === undefined ? {} : { maxProperties: options.atMost.count }),
       ...(options.keysJson === undefined ? {} : { propertyNames: { type: 'string', ...options.keysJson } }),
     },
     read(value, path, problems) {
@@ -169,6 +172,10 @@ export function record<T>(item: Schema<T>, options: RecordOptions = {}): Schema<
       }
       const result: [string, T][] = [];
       let valid = true;
+      const { atMost } = options;
+      if (atMost !== undefined && entries.length > atMost.count) {
+        problems.push({ path, message: `has ${entries.length} ${atMost.nouns}`, hint: `${atMost.within} can have at most ${atMost.count}` });
+      }
       for (const [key, entry] of entries) {
         const keyProblem = options.checkKey?.(key);
         if (keyProblem !== undefined) {
