@@ -44,6 +44,12 @@ export function fakeUpstream(): { readonly fetch: Fetch; readonly calls: Call[];
   return { fetch, calls, call };
 }
 
+/** A run's result without its step report, for tests that check only what the run produced. */
+export function outcome<T extends object>(run: T): Omit<T, 'steps'> {
+  const { steps: _, ...rest } = run as T & { steps?: unknown };
+  return rest;
+}
+
 /** Lets every promise that can settle do so. No timers. */
 export async function settle(): Promise<void> {
   for (let turn = 0; turn < 20; turn += 1) await setImmediate();

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runSteps, validateConfig, type Config } from '@stackpose/core';
-import { fakeClock, fakeUpstream, routeConfig, settle } from './fake-upstream.ts';
+import { fakeClock, fakeUpstream, outcome, routeConfig, settle } from './fake-upstream.ts';
 
 const input = { request: { params: {}, query: {}, headers: {} }, env: {} };
 
@@ -16,7 +16,7 @@ test('an attempt that runs past its timeout is aborted and fails with upstream_t
   assert.equal(upstream.call('/me').aborted, false);
   await clock.advance(1);
   assert.equal(upstream.call('/me').aborted, true);
-  assert.deepEqual(await running, {
+  assert.deepEqual(outcome(await running), {
     ok: false,
     failure: { step: 'user', error: { code: 'upstream_timeout', message: 'no answer within 800ms' } },
   });
@@ -68,7 +68,7 @@ test('an answer in time stops its timer', async () => {
   await settle();
   assert.equal(clock.waiting(), 2, "the step's timer and the route's budget");
   upstream.call('/me').answer(200, { id: 1 });
-  assert.deepEqual(await running, { ok: true, results: { user: { id: 1 } }, partial: [] });
+  assert.deepEqual(outcome(await running), { ok: true, results: { user: { id: 1 } }, partial: [] });
   assert.equal(clock.waiting(), 0);
 });
 
@@ -85,7 +85,7 @@ test("the route's budget aborts every step and fails the route, whatever their p
   await clock.advance(999);
   assert.equal(done, false);
   await clock.advance(1);
-  assert.deepEqual(await running, { ok: false, failure: { error: { code: 'budget_exceeded', message: 'no response within 1000ms' } } });
+  assert.deepEqual(outcome(await running), { ok: false, failure: { error: { code: 'budget_exceeded', message: 'no response within 1000ms' } } });
   assert.equal(upstream.call('/me').aborted, true);
   assert.equal(upstream.call('/feed').aborted, true);
   assert.equal(clock.waiting(), 0);
@@ -134,7 +134,7 @@ test("an aborted caller's signal aborts every step and cancels the route", async
   const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock, signal: caller.signal });
   await settle();
   caller.abort();
-  assert.deepEqual(await running, { ok: false, failure: { error: { code: 'cancelled', message: 'the request was cancelled' } } });
+  assert.deepEqual(outcome(await running), { ok: false, failure: { error: { code: 'cancelled', message: 'the request was cancelled' } } });
   assert.equal(upstream.call('/me').aborted, true);
   assert.equal(upstream.call('/feed').aborted, true);
   await settle();
@@ -147,7 +147,7 @@ test('a signal already aborted cancels the route before any step starts', async 
   const upstream = fakeUpstream();
   const clock = fakeClock();
   const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock, signal: AbortSignal.abort() });
-  assert.deepEqual(await running, { ok: false, failure: { error: { code: 'cancelled', message: 'the request was cancelled' } } });
+  assert.deepEqual(outcome(await running), { ok: false, failure: { error: { code: 'cancelled', message: 'the request was cancelled' } } });
   await settle();
   assert.equal(upstream.calls.length, 0);
   assert.equal(clock.waiting(), 0);

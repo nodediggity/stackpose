@@ -61,9 +61,28 @@ export type StepFailure = { readonly step: string; readonly error: StepError };
 /** A step that failed with `onError: partial`: its value is null, and the app is told. */
 export type PartialStep = { readonly step: string; readonly code: StepErrorCode; readonly status?: number };
 
+/**
+ * How a step that ran went: when it started, counted from the start of the route, how long it took over every attempt
+ * and retry wait, and how it ended. A step whose request couldn't be built ran with no attempts.
+ */
+export type StepReport = {
+  readonly step: string;
+  readonly startMs: number;
+  readonly durationMs: number;
+  readonly attempts: number;
+  readonly outcome: 'ok' | 'failed';
+  readonly code?: StepErrorCode;
+  readonly status?: number;
+};
+
 export type StepsRun =
-  | { readonly ok: true; readonly results: { readonly [step: string]: unknown }; readonly partial: readonly PartialStep[] }
-  | { readonly ok: false; readonly failure: RouteFailure };
+  | {
+      readonly ok: true;
+      readonly results: { readonly [step: string]: unknown };
+      readonly partial: readonly PartialStep[];
+      readonly steps: readonly StepReport[];
+    }
+  | { readonly ok: false; readonly failure: RouteFailure; readonly steps: readonly StepReport[] };
 
 class Failed extends Error {
   readonly failure: RouteFailure;
@@ -85,7 +104,10 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
   const controller = new AbortController();
   const clock = options.clock ?? platformClock;
   const budget = route.timeout ?? defaultRouteTimeout;
-  const deadline = clock.now() + budget;
+  const began = clock.now();
+  const deadline = began + budget;
+  const reports = new Map<string, StepReport>();
+  const report = () => Object.keys(route.steps).flatMap((name) => reports.get(name) ?? []);
 
   const run = (name: string): Promise<void> => {
     let running = started.get(name);
@@ -103,8 +125,15 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
     let failure = (reads[name] ?? []).map((other) => failed.get(other)).find((each) => each !== undefined);
     if (failure === undefined) {
       const values = { ...Object.fromEntries(results), request: input.request, env: input.env };
-      const read = await call(config, step, values, options, controller.signal, deadline);
-      if (read.ok) return void results.set(name, read.value);
+      const startedAt = clock.now();
+      const { read, attempts } = await call(config, step, values, options, controller.signal, deadline);
+      const timing = { step: name, startMs: startedAt - began, durationMs: clock.now() - startedAt, attempts };
+      if (read.ok) {
+        reports.set(name, { ...timing, outcome: 'ok' });
+        return void results.set(name, read.value);
+      }
+      const { code, status } = read.error;
+      reports.set(name, status === undefined ? { ...timing, outcome: 'failed', code } : { ...timing, outcome: 'failed', code, status });
       failure = { step: name, error: read.error };
     }
     switch (step.onError) {
@@ -124,7 +153,7 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
   };
 
   const cancelled: RouteFailure = { error: { code: 'cancelled', message: 'the request was cancelled' } };
-  if (options.signal?.aborted) return { ok: false, failure: cancelled };
+  if (options.signal?.aborted) return { ok: false, failure: cancelled, steps: [] };
   const timer = new AbortController();
   const overBudget = clock.wait(budget, timer.signal).then(() => {
     throw new Failed({ error: { code: 'budget_exceeded', message: `no response within ${budget}ms` } });
@@ -138,7 +167,7 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
     await Promise.race([Promise.all(Object.keys(route.steps).map(run)), overBudget, callerGone]);
   } catch (error) {
     controller.abort();
-    if (error instanceof Failed) return { ok: false, failure: error.failure };
+    if (error instanceof Failed) return { ok: false, failure: error.failure, steps: report() };
     throw error;
   } finally {
     timer.abort();
@@ -150,6 +179,7 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
     ok: true,
     results: Object.fromEntries(names.map((name) => [name, results.get(name)])),
     partial: names.flatMap((name) => partial.get(name) ?? []),
+    steps: report(),
   };
 }
 
@@ -157,18 +187,26 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
  * Makes a step's call, retrying 5xx answers, unreachable upstreams and timeouts up to `retry.attempts` more times,
  * after a random wait that doubles each time, while the attempt can still end within the route's budget.
  */
-async function call(config: Config, step: Step, values: Values, options: RunOptions, signal: AbortSignal, deadline: number): Promise<StepRead> {
+async function call(
+  config: Config,
+  step: Step,
+  values: Values,
+  options: RunOptions,
+  signal: AbortSignal,
+  deadline: number,
+): Promise<{ readonly read: StepRead; readonly attempts: number }> {
   const built = stepRequest(config, step, values);
-  if (!built.ok) return { ok: false, error: { code: 'missing_value', message: built.error } };
+  if (!built.ok) return { read: { ok: false, error: { code: 'missing_value', message: built.error } }, attempts: 0 };
   const clock = options.clock ?? platformClock;
   const timeout = step.timeout ?? config.upstreams[step.upstream]?.timeout ?? defaultStepTimeout;
   for (let retry = 0; ; retry += 1) {
     const read = await attempt(built.value, timeout, options.fetch, clock, signal);
-    if (read.ok || retry >= step.retry.attempts || !retryable(read.error)) return read;
+    const done = { read, attempts: retry + 1 };
+    if (read.ok || retry >= step.retry.attempts || !retryable(read.error)) return done;
     const pause = (options.random ?? Math.random)() * retryBackoff * 2 ** retry;
-    if (clock.now() + pause + timeout > deadline) return read;
+    if (clock.now() + pause + timeout > deadline) return done;
     await clock.wait(pause, signal);
-    if (signal.aborted) return read;
+    if (signal.aborted) return done;
   }
 }
 
@@ -210,14 +248,14 @@ async function send(url: string, init: Omit<StepRequest, 'url'>, fetch: Fetch, s
 export type RouteFailure = { readonly step?: string; readonly error: RouteError };
 
 export type RouteRun =
-  | { readonly ok: true; readonly value: unknown; readonly partial: readonly PartialStep[] }
-  | { readonly ok: false; readonly failure: RouteFailure };
+  | { readonly ok: true; readonly value: unknown; readonly partial: readonly PartialStep[]; readonly steps: readonly StepReport[] }
+  | { readonly ok: false; readonly failure: RouteFailure; readonly steps: readonly StepReport[] };
 
 /** Runs a validated route's steps, then shapes its `respond` from their results and the request. */
 export async function runRoute(config: Config, route: Route, input: RouteInput, options: RunOptions): Promise<RouteRun> {
   const run = await runSteps(config, route, input, options);
   if (!run.ok) return run;
   const shaped = shape(route.respond, { ...run.results, request: input.request });
-  if (!shaped.ok) return { ok: false, failure: { error: { code: 'empty_response', message: shaped.error } } };
-  return { ok: true, value: shaped.value, partial: run.partial };
+  if (!shaped.ok) return { ok: false, failure: { error: { code: 'empty_response', message: shaped.error } }, steps: run.steps };
+  return { ok: true, value: shaped.value, partial: run.partial, steps: run.steps };
 }
