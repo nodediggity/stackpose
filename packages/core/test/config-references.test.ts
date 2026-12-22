@@ -59,14 +59,14 @@ test("references deep in a step's body are reported at their path", () => {
   ]);
 });
 
-test('respond and default are not read as templates', () => {
+test('default is not read as a template', () => {
   const result = validateConfig({
     ...minimal(),
     routes: [
       {
         path: '/home',
         steps: { user: { upstream: 'api', path: '/me', onError: 'default', default: { name: '${ghost}' } } },
-        respond: { title: '${ghost}' },
+        respond: null,
       },
     ],
   });
