@@ -1,7 +1,7 @@
 import type { Json } from './schema.ts';
 import { parseTemplate, type Reference, type Template } from './template.ts';
 
-/** What references read: `request`, `env`, and each finished step's result by name. */
+/** What references read: `request` (with header names in lower case), `env`, and each finished step's result by name. */
 export type Values = { readonly [root: string]: unknown };
 
 export type Rendered<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
@@ -44,8 +44,10 @@ export function renderPath(text: string, values: Values): Rendered<string> {
     }
     const value = resolve(part, values);
     if (missing(value)) return { ok: false, error: `no value for \${${part.text}}` };
+    const text = encode(asText(value));
+    if (text === undefined) return { ok: false, error: `\${${part.text}} can't be put in a URL` };
     const start = path.length;
-    path += encodeURIComponent(asText(value));
+    path += text;
     filled.push({ start, end: path.length, text: part.text });
   }
   const queryAt = path.search(/[?#]/);
@@ -60,6 +62,15 @@ export function renderPath(text: string, values: Values): Rendered<string> {
     start = end + 1;
   }
   return { ok: true, value: path };
+}
+
+/** encodeURIComponent throws on a lone surrogate, which JSON can carry. */
+function encode(text: string): string | undefined {
+  try {
+    return encodeURIComponent(text);
+  } catch {
+    return undefined;
+  }
 }
 
 class RenderError extends Error {}
