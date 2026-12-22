@@ -14,3 +14,24 @@ export function problemsOf(input: unknown): readonly Problem[] {
   assert.equal(result.ok, false, 'expected the config to be rejected');
   return result.ok ? [] : result.problems;
 }
+
+// The starter project's route: posts may be omitted, and albums fall back to [].
+export const starter = {
+  version: 1,
+  upstreams: { placeholder: { baseUrl: 'https://jsonplaceholder.typicode.com', timeout: '3s' } },
+  routes: [
+    {
+      path: '/users/:id/overview',
+      steps: {
+        user: { upstream: 'placeholder', path: '/users/${request.params.id}' },
+        posts: { upstream: 'placeholder', path: '/posts', query: { userId: '${request.params.id}', _limit: 3 }, onError: 'omit' },
+        albums: { upstream: 'placeholder', path: '/albums', query: { userId: '${user.id}' }, retry: { attempts: 1 }, onError: 'default', default: [] },
+      },
+      respond: {
+        user: { id: '$user.id', name: '$user.name', email: '$user.email', company: '$user.company.name' },
+        latestPosts: { $map: '$posts', to: { id: '$.id', title: '$.title' } },
+        albums: { $map: '$albums', to: { title: '$.title' } },
+      },
+    },
+  ],
+};

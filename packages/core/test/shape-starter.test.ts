@@ -1,27 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { shape, validateConfig } from '@stackpose/core';
-
-// The starter project's route: posts may be omitted, and albums fall back to [].
-const starter = {
-  version: 1,
-  upstreams: { placeholder: { baseUrl: 'https://jsonplaceholder.typicode.com', timeout: '3s' } },
-  routes: [
-    {
-      path: '/users/:id/overview',
-      steps: {
-        user: { upstream: 'placeholder', path: '/users/${request.params.id}' },
-        posts: { upstream: 'placeholder', path: '/posts', query: { userId: '${request.params.id}', _limit: 3 }, onError: 'omit' },
-        albums: { upstream: 'placeholder', path: '/albums', query: { userId: '${user.id}' }, retry: { attempts: 1 }, onError: 'default', default: [] },
-      },
-      respond: {
-        user: { id: '$user.id', name: '$user.name', email: '$user.email', company: '$user.company.name' },
-        latestPosts: { $map: '$posts', to: { id: '$.id', title: '$.title' } },
-        albums: { $map: '$albums', to: { title: '$.title' } },
-      },
-    },
-  ],
-};
+import { starter } from './fixtures.ts';
 
 const user = { id: 1, name: 'Leanne', email: 'l@example.com', company: { name: 'Romaguera' }, phone: '1-770' };
 
