@@ -18,5 +18,5 @@ export { parseTemplate, type Reference, type Template, type TemplateResult } fro
 export { renderJson, renderPath, renderText, type Rendered, type Values } from './render.ts';
 export { stepRequest, type StepRequest } from './request.ts';
 export { readResponse, type RouteError, type RouteErrorCode, type StepError, type StepErrorCode, type StepRead } from './response.ts';
-export { runRoute, runSteps, type Fetch, type PartialStep, type RouteFailure, type RouteInput, type RouteRun, type StepFailure, type StepsRun } from './run.ts';
+export { defaultStepTimeout, platformClock, runRoute, runSteps, type Clock, type Fetch, type PartialStep, type RouteFailure, type RouteInput, type RouteRun, type RunOptions, type StepFailure, type StepsRun } from './run.ts';
 export { shape } from './shape.ts';
