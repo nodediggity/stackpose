@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runRoute, validateConfig, type Config } from '@stackpose/core';
-import { fakeUpstream, paths, routeConfig, settle } from './fake-upstream.ts';
+import { fakeUpstream, outcome, paths, routeConfig, settle } from './fake-upstream.ts';
 import { starter } from './fixtures.ts';
 
 function valid(input: unknown): Config {
@@ -51,7 +51,7 @@ test("the route's response is shaped from every step's result", async () => {
   upstream.call('/for/u1').answer(200, { items: ['r1', 'r2'] });
   upstream.call('/v2/feed').answer(200, { items: [{ id: 1, title: 'a', media: { thumb: 't1' }, junk: 1 }, { id: 2, title: 'b', media: { thumb: 't2' } }] });
 
-  assert.deepEqual(await running, {
+  assert.deepEqual(outcome(await running), {
     ok: true,
     value: {
       user: { id: 'u1', name: 'Ada' },
@@ -71,14 +71,14 @@ test("respond reads the request, and a respond with no value is the route's own 
   const running = runRoute(config, config.routes[0]!, { request: { params: { id: '7' }, query: {}, headers: {} }, env: {} }, { fetch: upstream.fetch });
   await settle();
   upstream.call('/me').answer(200, { name: 'Ada' });
-  assert.deepEqual(await running, { ok: true, value: { id: '7', name: 'Ada' }, partial: [] });
+  assert.deepEqual(outcome(await running), { ok: true, value: { id: '7', name: 'Ada' }, partial: [] });
 
   const empty = routeConfig({ user: { upstream: 'api', path: '/me' } }, '$user.missing');
   const again = fakeUpstream();
   const nothing = runRoute(empty, empty.routes[0]!, { request: { params: {}, query: {}, headers: {} }, env: {} }, { fetch: again.fetch });
   await settle();
   again.call('/me').answer(200, {});
-  assert.deepEqual(await nothing, { ok: false, failure: { error: { code: 'empty_response', message: 'respond has no value' } } });
+  assert.deepEqual(outcome(await nothing), { ok: false, failure: { error: { code: 'empty_response', message: 'respond has no value' } } });
 });
 
 test("a step's failure is the route's failure, and respond is not shaped", async () => {
@@ -87,7 +87,7 @@ test("a step's failure is the route's failure, and respond is not shaped", async
   const running = runRoute(config, config.routes[0]!, { request: { params: {}, query: {}, headers: {} }, env: {} }, { fetch: upstream.fetch });
   await settle();
   upstream.call('/me').answer(502);
-  assert.deepEqual(await running, { ok: false, failure: { step: 'user', error: { code: 'upstream_status', message: 'the upstream answered 502', status: 502 } } });
+  assert.deepEqual(outcome(await running), { ok: false, failure: { step: 'user', error: { code: 'upstream_status', message: 'the upstream answered 502', status: 502 } } });
 });
 
 test('the starter route runs end to end against a fake upstream', async () => {
@@ -105,7 +105,7 @@ test('the starter route runs end to end against a fake upstream', async () => {
   assert.equal(upstream.call('/albums').url, 'https://jsonplaceholder.typicode.com/albums?userId=1');
   upstream.call('/albums').answer(200, [{ id: 1, title: 'quidem', userId: 1 }]);
 
-  assert.deepEqual(await running, {
+  assert.deepEqual(outcome(await running), {
     ok: true,
     value: {
       user: { id: 1, name: 'Leanne Graham', email: 'l@april.biz', company: 'Romaguera-Crona' },

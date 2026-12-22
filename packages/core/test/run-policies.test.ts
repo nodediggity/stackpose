@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runRoute, runSteps } from '@stackpose/core';
-import { fakeUpstream, paths, routeConfig, settle } from './fake-upstream.ts';
+import { fakeUpstream, outcome, paths, routeConfig, settle } from './fake-upstream.ts';
 
 const input = { request: { params: {}, query: {}, headers: {} }, env: {} };
 
@@ -22,7 +22,7 @@ test("omit leaves the step without a value, respond leaves out what reads it, an
   assert.equal(upstream.call('/feed').aborted, false);
   upstream.call('/me').answer(200, { name: 'Ada' });
   upstream.call('/feed').answer(200, [1]);
-  assert.deepEqual(await running, { ok: true, value: { name: 'Ada', feed: [1] }, partial: [] });
+  assert.deepEqual(outcome(await running), { ok: true, value: { name: 'Ada', feed: [1] }, partial: [] });
 });
 
 test('default gives the step its default, even null', async () => {
@@ -38,7 +38,7 @@ test('default gives the step its default, even null', async () => {
   await settle();
   upstream.call('/albums').fail(new TypeError('fetch failed'));
   upstream.call('/tags').answer(500);
-  assert.deepEqual(await running, { ok: true, value: { albums: [], tags: [null] }, partial: [] });
+  assert.deepEqual(outcome(await running), { ok: true, value: { albums: [], tags: [null] }, partial: [] });
 });
 
 test('partial gives the step null, which respond leaves out of a map, and reports the step, its code and its status', async () => {
@@ -58,7 +58,7 @@ test('partial gives the step null, which respond leaves out of a map, and report
   upstream.call('/offers').fail(new TypeError('fetch failed'));
   upstream.call('/tips').answer(200, ['drink water']);
   upstream.call('/me').answer(200, { name: 'Ada' });
-  assert.deepEqual(await running, {
+  assert.deepEqual(outcome(await running), {
     ok: true,
     value: { name: 'Ada', tips: ['drink water'], both: [null, ['drink water']] },
     partial: [
@@ -78,7 +78,7 @@ test("a partial step's result is null, where an omitted step's has no value", as
   await settle();
   upstream.call('/orders').answer(500);
   upstream.call('/offers').answer(500);
-  assert.deepEqual(await running, {
+  assert.deepEqual(outcome(await running), {
     ok: true,
     results: { orders: null, offers: undefined },
     partial: [{ step: 'orders', code: 'upstream_status', status: 500 }],
@@ -94,7 +94,7 @@ test("a step reading an omitted or partial step doesn't run, and fails with that
   const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch });
   await settle();
   upstream.call('/me').answer(503);
-  assert.deepEqual(await running, {
+  assert.deepEqual(outcome(await running), {
     ok: false,
     failure: { step: 'user', error: { code: 'upstream_status', message: 'the upstream answered 503', status: 503 } },
   });
@@ -112,7 +112,7 @@ test("each step reading a failed step takes its own policy, all the way down", a
   const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch });
   await settle();
   upstream.call('/me').fail(new TypeError('fetch failed'));
-  assert.deepEqual(await running, {
+  assert.deepEqual(outcome(await running), {
     ok: true,
     results: { user: null, team: undefined, mates: null, prefs: { theme: 'light' } },
     partial: [
@@ -134,5 +134,5 @@ test('a step reading a defaulted step runs, with the default', async () => {
   upstream.call('/me').answer(500);
   await settle();
   upstream.call('/recs/guest').answer(200, ['r1']);
-  assert.deepEqual(await running, { ok: true, results: { user: { id: 'guest' }, recs: ['r1'] }, partial: [] });
+  assert.deepEqual(outcome(await running), { ok: true, results: { user: { id: 'guest' }, recs: ['r1'] }, partial: [] });
 });

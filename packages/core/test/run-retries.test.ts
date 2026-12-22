@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runSteps } from '@stackpose/core';
-import { fakeClock, fakeUpstream, routeConfig, settle } from './fake-upstream.ts';
+import { fakeClock, fakeUpstream, outcome, routeConfig, settle } from './fake-upstream.ts';
 
 const input = { request: { params: {}, query: {}, headers: {} }, env: {} };
 const noWait = () => 0;
@@ -19,7 +19,7 @@ test('5xx, unreachable and timed-out attempts are retried, up to attempts more t
   await clock.advance(1000);
   assert.equal(upstream.calls[2]!.aborted, true);
   upstream.calls[3]!.answer(200, { id: 1 });
-  assert.deepEqual(await running, { ok: true, results: { user: { id: 1 } }, partial: [] });
+  assert.deepEqual(outcome(await running), { ok: true, results: { user: { id: 1 } }, partial: [] });
   assert.equal(upstream.calls.length, 4);
 });
 
@@ -32,7 +32,7 @@ test('the last error stands when every attempt fails', async () => {
   upstream.calls[0]!.fail(new TypeError('fetch failed'));
   await clock.advance(0);
   upstream.calls[1]!.answer(500);
-  assert.deepEqual(await running, {
+  assert.deepEqual(outcome(await running), {
     ok: false,
     failure: { step: 'user', error: { code: 'upstream_status', message: 'the upstream answered 500', status: 500 } },
   });
@@ -98,7 +98,7 @@ test('no retry starts that would end after the budget, and the last error stands
   await clock.advance(400);
   await clock.advance(400);
   assert.equal(upstream.calls.length, 2);
-  assert.deepEqual(await running, { ok: true, results: { user: undefined }, partial: [] });
+  assert.deepEqual(outcome(await running), { ok: true, results: { user: undefined }, partial: [] });
   assert.equal(upstream.calls.length, 2);
   assert.equal(clock.now(), 800);
 });

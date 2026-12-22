@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runSteps } from '@stackpose/core';
-import { fakeUpstream, paths, routeConfig, settle } from './fake-upstream.ts';
+import { fakeUpstream, outcome, paths, routeConfig, settle } from './fake-upstream.ts';
 
 const input = { request: { params: {}, query: {}, headers: {} }, env: {} };
 
@@ -22,7 +22,7 @@ test('steps that read nothing start together, and each result is kept by name', 
   upstream.call('/recs/u1').answer(200, ['r1']);
   upstream.call('/feed').answer(200, { items: [1] });
 
-  assert.deepEqual(await running, { ok: true, results: { user: { id: 'u1' }, feed: { items: [1] }, recs: ['r1'] }, partial: [] });
+  assert.deepEqual(outcome(await running), { ok: true, results: { user: { id: 'u1' }, feed: { items: [1] }, recs: ['r1'] }, partial: [] });
 });
 
 test('a step starts only when every step it reads has finished, and no later', async () => {
@@ -45,7 +45,7 @@ test('a step starts only when every step it reads has finished, and no later', a
 
   upstream.call('/both').answer(204);
   upstream.call('/slow').answer(200, 'done');
-  assert.deepEqual(await running, { ok: true, results: { a: { id: 1 }, b: { id: 2 }, slow: 'done', both: undefined }, partial: [] });
+  assert.deepEqual(outcome(await running), { ok: true, results: { a: { id: 1 }, b: { id: 2 }, slow: 'done', both: undefined }, partial: [] });
 });
 
 test('a step is sent with its method, headers and body, and the request and env are read', async () => {
@@ -63,7 +63,7 @@ test('a step is sent with its method, headers and body, and the request and env 
   assert.equal(call.init.body, '{"by":"ada"}');
   assert.ok(call.init.signal instanceof AbortSignal);
   call.answer(201, { liked: true });
-  assert.deepEqual(await running, { ok: true, results: { like: { liked: true } }, partial: [] });
+  assert.deepEqual(outcome(await running), { ok: true, results: { like: { liked: true } }, partial: [] });
 });
 
 const threeSteps = () =>
@@ -80,7 +80,7 @@ test('a failure aborts the steps in flight and never starts the rest, naming the
   await settle();
   upstream.call('/me').answer(500, { error: 'boom' });
 
-  assert.deepEqual(await running, { ok: false, failure: { step: 'user', error: { code: 'upstream_status', message: 'the upstream answered 500', status: 500 } } });
+  assert.deepEqual(outcome(await running), { ok: false, failure: { step: 'user', error: { code: 'upstream_status', message: 'the upstream answered 500', status: 500 } } });
   assert.equal(upstream.call('/feed').aborted, true);
   await settle();
   assert.deepEqual(paths(upstream.calls), ['/me', '/feed']);
@@ -92,7 +92,7 @@ test("an upstream that can't be reached fails its step", async () => {
   const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch });
   await settle();
   upstream.call('/feed').fail(new TypeError('fetch failed'));
-  assert.deepEqual(await running, { ok: false, failure: { step: 'feed', error: { code: 'upstream_unreachable', message: "the upstream couldn't be reached" } } });
+  assert.deepEqual(outcome(await running), { ok: false, failure: { step: 'feed', error: { code: 'upstream_unreachable', message: "the upstream couldn't be reached" } } });
   assert.equal(upstream.call('/me').aborted, true);
 });
 
@@ -125,6 +125,6 @@ test('a failure in a step that others read names that step, and a step that read
   const second = runSteps(config, config.routes[0]!, input, { fetch: missing.fetch });
   await settle();
   missing.call('/me').answer(200, { name: 'no id' });
-  assert.deepEqual(await second, { ok: false, failure: { step: 'recs', error: { code: 'missing_value', message: 'path: no value for ${user.id}' } } });
+  assert.deepEqual(outcome(await second), { ok: false, failure: { step: 'recs', error: { code: 'missing_value', message: 'path: no value for ${user.id}' } } });
   assert.equal(missing.call('/feed').aborted, true);
 });
