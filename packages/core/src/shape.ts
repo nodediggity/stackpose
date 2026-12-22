@@ -112,12 +112,22 @@ function isoTime(text: string): number {
   if (!parts) return NaN;
   const field = (name: string): number => Number(parts[name] ?? 0);
   const [year, month, day, hour, minute, second] = ['year', 'month', 'day', 'hour', 'minute', 'second'].map(field) as [number, number, number, number, number, number];
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const daysInMonth = new Date(utc(year, month, 0, 0, 0, 0, 0)).getUTCDate();
   if (month < 1 || month > 12 || day < 1 || day > daysInMonth || hour > 23 || minute > 59 || second > 59) return NaN;
   if (field('offsetHour') > 23 || field('offsetMinute') > 59) return NaN;
   const offset = (parts.sign === '-' ? -1 : 1) * (field('offsetHour') * 60 + field('offsetMinute'));
   const milliseconds = Number((parts.fraction ?? '').slice(0, 3).padEnd(3, '0'));
-  return Date.UTC(year, month - 1, day, hour, minute - offset, second, milliseconds);
+  return utc(year, month - 1, day, hour, minute - offset, second, milliseconds);
+}
+
+const fourHundredYears = 146_097 * 86_400_000;
+
+/**
+ * Milliseconds since 1970 for a UTC date in any year. `Date.UTC` reads years 0 to 99 as 1900 to 1999, so the date is
+ * worked out 2,000 years later and moved back: the calendar repeats every 400 years, leap days included.
+ */
+function utc(year: number, ...rest: [number, number, number, number, number, number]): number {
+  return Date.UTC(year + 2000, ...rest) - 5 * fourHundredYears;
 }
 
 function read(text: string, values: Values, item: Item): unknown {
