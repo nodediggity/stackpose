@@ -14,4 +14,4 @@ export {
 export { formatPath, type Path, type Problem } from './problems.ts';
 export type { Json, JsonSchema } from './schema.ts';
 export { parseTemplate, type Reference, type Template, type TemplateResult } from './template.ts';
-export { renderJson, renderText, type Rendered, type Values } from './render.ts';
+export { renderJson, renderPath, renderText, type Rendered, type Values } from './render.ts';
