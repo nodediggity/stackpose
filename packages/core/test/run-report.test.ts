@@ -64,3 +64,56 @@ test("a route's failure reports the steps that ran", async () => {
   assert.equal(run.ok, false);
   assert.deepEqual(run.steps, [{ step: 'user', startMs: 0, durationMs: 8, attempts: 1, outcome: 'failed', code: 'upstream_status', status: 500 }]);
 });
+
+test('a step still running when the route fails is reported as stopped, with its time so far', async () => {
+  const config = routeConfig({
+    user: { upstream: 'api', path: '/me' },
+    feed: { upstream: 'api', path: '/feed' },
+    recs: { upstream: 'api', path: '/recs', retry: { attempts: 2 } },
+  });
+  const upstream = fakeUpstream();
+  const clock = fakeClock();
+  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock, random: () => 0.5 });
+  await clock.advance(5);
+  upstream.call('/recs').answer(503);
+  await clock.advance(7);
+  upstream.call('/me').answer(500);
+
+  const run = await running;
+  assert.equal(run.ok, false);
+  assert.deepEqual(run.steps, [
+    { step: 'user', startMs: 0, durationMs: 12, attempts: 1, outcome: 'failed', code: 'upstream_status', status: 500 },
+    { step: 'feed', startMs: 0, durationMs: 12, attempts: 1, outcome: 'stopped' },
+    { step: 'recs', startMs: 0, durationMs: 12, attempts: 1, outcome: 'stopped' },
+  ]);
+});
+
+test("the report is settled when the route ends: it can't change afterwards", async () => {
+  const config = routeConfig({
+    user: { upstream: 'api', path: '/me' },
+    feed: { upstream: 'api', path: '/feed' },
+  });
+  const upstream = fakeUpstream();
+  const clock = fakeClock();
+  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock });
+  await clock.advance(3);
+  upstream.call('/me').answer(500);
+  const run = await running;
+  const before = structuredClone(run.steps);
+
+  await clock.advance(50);
+  await settle();
+  assert.deepEqual(run.steps, before);
+  assert.ok(Object.isFrozen(run.steps) && run.steps.every(Object.isFrozen));
+});
+
+test('steps running when the budget runs out are reported as stopped', async () => {
+  const config = routeConfig({ user: { upstream: 'api', path: '/me', timeout: '5s' } });
+  const route = { ...config.routes[0]!, timeout: 1000 };
+  const upstream = fakeUpstream();
+  const clock = fakeClock();
+  const running = runSteps(config, route, input, { fetch: upstream.fetch, clock });
+  await clock.advance(1000);
+
+  assert.deepEqual((await running).steps, [{ step: 'user', startMs: 0, durationMs: 1000, attempts: 1, outcome: 'stopped' }]);
+});
