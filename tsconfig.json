@@ -4,6 +4,7 @@
     { "path": "packages/core" },
     { "path": "packages/core/test" },
     { "path": "packages/cloudflare" },
+    { "path": "packages/cloudflare/test" },
     { "path": "packages/cli" },
     { "path": "test" }
   ]
