@@ -17,4 +17,5 @@ export type { Json, JsonSchema } from './schema.ts';
 export { parseTemplate, type Reference, type Template, type TemplateResult } from './template.ts';
 export { renderJson, renderPath, renderText, type Rendered, type Values } from './render.ts';
 export { stepRequest, type StepRequest } from './request.ts';
+export { readResponse, type StepError, type StepRead } from './response.ts';
 export { shape } from './shape.ts';
