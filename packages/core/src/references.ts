@@ -40,19 +40,61 @@ export function checkRouteTemplates(route: Route, forwarded: readonly string[], 
     }
     if (step.body !== undefined) checkJson(step.body, [...stepAt, 'body'], outside, problems);
   }
-  checkRespond(route.respond, [...at, 'respond'], route, problems);
+  checkRespond(route.respond, [...at, 'respond'], route, false, problems);
 }
 
-function checkRespond(node: Json, at: Path, route: Route, problems: Problem[]): void {
+const reservedFunctions = ['$number', '$minor', '$date', '$filter', '$first', '$count'];
+const dollarKeys = 'keys starting with $ are kept for $map; write $$ for a literal $';
+
+function checkRespond(node: Json, at: Path, route: Route, inItem: boolean, problems: Problem[]): void {
   if (typeof node === 'string') {
-    if (!node.startsWith('$') || node.startsWith('$$') || node === '$' || node.startsWith('$.')) return;
-    const reference = readReference(node.slice(1));
-    const problem = reference && checkRespondReference(reference, node, route);
+    const problem = checkRespondText(node, route, inItem);
     if (problem) problems.push({ path: at, ...problem });
-  } else if (Array.isArray(node)) node.forEach((item, index) => checkRespond(item, [...at, index], route, problems));
+  } else if (Array.isArray(node)) node.forEach((item, index) => checkRespond(item, [...at, index], route, inItem, problems));
   else if (typeof node === 'object' && node !== null) {
-    for (const [key, item] of Object.entries(node)) checkRespond(item, [...at, key], route, problems);
+    const map = node as { readonly [key: string]: Json };
+    if (Object.hasOwn(map, '$map')) return checkMap(map, at, route, inItem, problems);
+    for (const [key, item] of Object.entries(map)) {
+      if (key.startsWith('$') && !key.startsWith('$$')) problems.push({ path: [...at, key], ...checkDollarKey(key) });
+      checkRespond(item, [...at, key], route, inItem, problems);
+    }
   }
+}
+
+function checkDollarKey(key: string): Omit<Problem, 'path'> {
+  if (reservedFunctions.includes(key)) return { message: 'is reserved for a later version', hint: dollarKeys };
+  return { message: 'is not a known key', hint: closest(key, ['$map']) === undefined ? dollarKeys : 'did you mean "$map"?' };
+}
+
+function checkMap(map: { readonly [key: string]: Json }, at: Path, route: Route, inItem: boolean, problems: Problem[]): void {
+  for (const key of Object.keys(map)) {
+    if (key !== '$map' && key !== 'to') problems.push({ path: [...at, key], message: 'is not a known key', hint: 'a $map takes only $map and to' });
+  }
+  const source = map.$map;
+  if (typeof source !== 'string' || !source.startsWith('$') || source.startsWith('$$')) {
+    problems.push({ path: [...at, '$map'], message: 'must be a $path', hint: 'such as $feed.items' });
+  } else {
+    const problem = checkRespondText(source, route, inItem);
+    if (problem) problems.push({ path: [...at, '$map'], ...problem });
+  }
+  if (map.to === undefined) problems.push({ path: [...at, 'to'], message: 'is required', hint: 'to shapes each item, such as to: { id: $.id }' });
+  else checkRespond(map.to, [...at, 'to'], route, true, problems);
+}
+
+function checkRespondText(text: string, route: Route, inItem: boolean): Found {
+  if (text.startsWith('$$')) return undefined;
+  if (text.includes('${')) return { message: "can't use ${...}", hint: 'respond reads $paths such as $user.name; ${...} is for requests' };
+  if (!text.startsWith('$')) return undefined;
+  if (text === '$' || text.startsWith('$.')) {
+    if (!inItem) return { message: `${text} can only be read inside a $map's to`, hint: '$ is the current item of a $map, read in its to' };
+    return text === '$' || readReference(text.slice(2)) ? undefined : malformed(text);
+  }
+  const reference = readReference(text.slice(1));
+  return reference ? checkRespondReference(reference, text, route) : malformed(text);
+}
+
+function malformed(text: string): Found {
+  return { message: `${text} is not a valid reference`, hint: 'write names joined by dots, with [n] for a list item, as in $feed.items[0].id' };
 }
 
 function checkRespondReference(reference: Reference, shown: string, route: Route): Found {
