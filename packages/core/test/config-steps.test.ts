@@ -102,10 +102,11 @@ test('an unknown key in a step is a problem', () => {
   ]);
 });
 
-test('onError is fail, omit or default, and defaults to fail', () => {
+test('onError is fail, omit, default or partial, and defaults to fail', () => {
   assert.equal(acceptedStep({}).onError, 'fail');
   assert.equal(acceptedStep({ onError: 'omit' }).onError, 'omit');
-  assert.deepEqual(problemsOf(withStep({ onError: 'ignore' })), [{ path: at('onError'), message: 'must be one of fail, omit, default' }]);
+  assert.equal(acceptedStep({ onError: 'partial' }).onError, 'partial');
+  assert.deepEqual(problemsOf(withStep({ onError: 'ignore' })), [{ path: at('onError'), message: 'must be one of fail, omit, default, partial' }]);
 });
 
 test('default is required with onError: default, and may be any JSON value', () => {

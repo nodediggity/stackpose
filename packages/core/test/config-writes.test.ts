@@ -30,7 +30,7 @@ test('a write step is never retried', () => {
 });
 
 test("a write step's failure is never hidden", () => {
-  for (const changes of [{ onError: 'omit' }, { onError: 'default', default: null }]) {
+  for (const changes of [{ onError: 'omit' }, { onError: 'default', default: null }, { onError: 'partial' }]) {
     assert.deepEqual(problemsOf(withSteps({ like: { ...like, method: 'DELETE', ...changes } })), [
       { path: at('like', 'onError'), message: 'must be fail with DELETE', hint: "the app must hear when a write fails" },
     ]);
