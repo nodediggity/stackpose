@@ -116,7 +116,7 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
   const clock = options.clock ?? platformClock;
   const log = options.log === undefined ? (line: string) => console.warn(line) : options.log;
   /** What answering a request found out, for its metrics. */
-  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; health?: true; routeFailed?: true };
+  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; health?: true; routeFailed?: true; thrown?: string };
   const answer = async (request: Request, env: HandleContext['env'], seen: Seen, began: number): Promise<Response> => {
     const fail = (status: number, failure: Parameters<typeof errorResponse>[1], headers?: { readonly [name: string]: string }) => {
       seen.code = failure.error.code;
@@ -155,7 +155,15 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
   return async (request, { env }) => {
     const began = clock.now();
     const seen: Seen = { route: null, steps: [] };
-    const response = await answer(request, env, seen, began);
+    let response: Response;
+    try {
+      response = await answer(request, env, seen, began);
+    } catch (error) {
+      // A bug in stackpose. Its message could hold values from the request, so only its name is kept.
+      seen.code = 'internal';
+      seen.thrown = error instanceof Error ? error.name : typeof error;
+      response = errorResponse(500, { error: { code: 'internal', message: 'stackpose hit an unexpected error' } });
+    }
     if (options.onMetrics !== undefined && seen.health === undefined) {
       const { route, steps, code } = seen;
       const report: RequestMetrics = Object.freeze({
@@ -179,6 +187,7 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
       const lines: Record<string, unknown>[] = seen.steps.flatMap(({ step, code, status, attempts, durationMs, outcome }) =>
         outcome === 'failed' ? [{ msg: 'step failed', route, method, step, code, status, attempts, durationMs }] : [],
       );
+      if (seen.thrown !== undefined) lines.push({ msg: 'internal error', method, error: seen.thrown });
       if (seen.routeFailed) lines.push({ msg: 'route failed', route, method, code: seen.code, durationMs: clock.now() - began });
       for (const line of lines) {
         try {
