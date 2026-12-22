@@ -136,7 +136,7 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
       options.serverTiming === false ? {} : { 'server-timing': serverTiming(steps, clock.now() - began) };
     const read = await whileWanted(request.signal, readRequest(request, found.params, forwarded));
     if (read === undefined) return fail(failureStatus.cancelled, cancelled, timing([]));
-    if (!read.ok) return fail(400, read, timing([]));
+    if (!read.ok) return fail(read.error.code === 'request_too_large' ? 413 : 400, read, timing([]));
     const run = await runRoute(config, found.route, { request: read.value, env }, { ...options, signal: request.signal });
     seen.steps = run.steps;
     if (!run.ok && run.failure.step === undefined) seen.routeFailed = true;
