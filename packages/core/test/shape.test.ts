@@ -60,3 +60,45 @@ test('$$ at the start of a string or a key writes a literal $', () => {
   });
   assert.equal(shaped('$$'), '$');
 });
+
+const feed = {
+  feed: {
+    items: [
+      { id: 1, title: 'One', tags: ['a'], author: { name: 'Ada' } },
+      { id: 2, title: 'Two', tags: [], author: null },
+    ],
+    count: 2,
+  },
+};
+
+function shapedFeed(respond: unknown): unknown {
+  const result = shape(respond as never, feed);
+  assert.ok(result.ok, result.ok ? '' : result.error);
+  return result.value;
+}
+
+test('$map shapes each item of a list with to, where $ is the item and $.x a field of it', () => {
+  assert.deepEqual(shapedFeed({ posts: { $map: '$feed.items', to: { id: '$.id', title: '$.title', by: '$.author.name', first: '$.tags[0]', count: '$feed.count' } } }), {
+    posts: [
+      { id: 1, title: 'One', by: 'Ada', first: 'a', count: 2 },
+      { id: 2, title: 'Two', count: 2 },
+    ],
+  });
+  assert.deepEqual(shapedFeed({ $map: '$feed.items', to: '$' }), feed.feed.items);
+  assert.deepEqual(shapedFeed({ ids: { $map: '$feed.items', to: '$.id' }, authors: { $map: '$feed.items', to: '$.author' } }), {
+    ids: [1, 2],
+    authors: [{ name: 'Ada' }, null],
+  });
+  assert.deepEqual(shape({ $map: '$list', to: { v: '$' } }, { list: [null, 1] }), { ok: true, value: [{}, { v: 1 }] });
+});
+
+test('a nested $map sees its own item', () => {
+  assert.deepEqual(shapedFeed({ $map: '$feed.items', to: { id: '$.id', tags: { $map: '$.tags', to: { tag: '$' } } } }), [
+    { id: 1, tags: [{ tag: 'a' }] },
+    { id: 2, tags: [] },
+  ]);
+});
+
+test("$map over something that isn't a list leaves the field out", () => {
+  assert.deepEqual(shapedFeed({ a: { $map: '$feed.count', to: '$' }, b: { $map: '$feed', to: '$' }, c: { $map: '$ghost.items', to: '$' }, d: 1 }), { d: 1 });
+});
