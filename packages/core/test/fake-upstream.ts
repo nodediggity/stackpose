@@ -7,6 +7,8 @@ export type Call = {
   readonly init: RequestInit;
   readonly answer: (status: number, body?: unknown) => void;
   readonly fail: (error: Error) => void;
+  /** Answers with a response the test builds, such as one with a broken body. */
+  readonly reply: (response: Response) => void;
   aborted: boolean;
 };
 
@@ -26,6 +28,7 @@ export function fakeUpstream(): { readonly fetch: Fetch; readonly calls: Call[];
               : new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }),
           ),
         fail: reject,
+        reply: resolve,
       };
       init.signal?.addEventListener('abort', () => {
         call.aborted = true;
