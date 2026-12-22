@@ -8,6 +8,10 @@ export type Worker = {
 export type WorkerOptions = {
   /** How upstreams are called: the platform's `fetch` unless set, for tests. */
   readonly fetch?: Fetch;
+  /** Where the health check answers, `/__stackpose/health` unless moved; `null` turns it off. */
+  readonly healthPath?: string | null;
+  /** The most, in bytes, a request's body may hold (1 MB unless set) and an upstream's response body (5 MB). */
+  readonly limits?: { readonly requestBytes?: number; readonly upstreamBytes?: number };
 };
 
 /**
@@ -17,9 +21,27 @@ export type WorkerOptions = {
 export function createWorker(config: unknown, options: WorkerOptions = {}): Worker {
   const result = validateConfig(config);
   if (!result.ok) throw new Error(['stackpose config is invalid:', ...result.problems.map(describe)].join('\n'));
-  // Workers throws "Illegal invocation" when fetch is called as a method of another object, so call it plainly.
-  const handle = createHandler(result.config, { fetch: options.fetch ?? ((url, init) => fetch(url, init)) });
+  checkOptions(options);
+  const handle = createHandler(result.config, {
+    // Workers throws "Illegal invocation" when fetch is called as a method of another object, so call it plainly.
+    fetch: options.fetch ?? ((url, init) => fetch(url, init)),
+    ...(options.healthPath === undefined ? {} : { healthPath: options.healthPath }),
+    ...(options.limits === undefined ? {} : { limits: options.limits }),
+  });
   return { fetch: (request) => handle(request, { env: {} }) };
+}
+
+/** Options come from code, not the config, so a mistake in one is a programming error: a `TypeError`, thrown at start. */
+function checkOptions({ healthPath, limits }: WorkerOptions): void {
+  if (healthPath !== undefined && healthPath !== null && !(typeof healthPath === 'string' && healthPath.startsWith('/'))) {
+    throw new TypeError('healthPath must start with "/", or be null to turn the health check off');
+  }
+  for (const name of ['requestBytes', 'upstreamBytes'] as const) {
+    const bytes: unknown = limits?.[name];
+    if (bytes !== undefined && !(Number.isSafeInteger(bytes) && (bytes as number) > 0)) {
+      throw new TypeError(`limits.${name} must be a positive whole number of bytes`);
+    }
+  }
 }
 
 function describe({ path, message, hint }: Problem): string {
