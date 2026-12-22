@@ -245,6 +245,9 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
         if (writing.length > 1) {
           problems.push({ path: [...at, 'steps'], message: 'can have only one step that writes', hint: `${listed(writing)} use POST, PUT, PATCH or DELETE` });
         }
+        if (typeof read.respond === 'object' && read.respond !== null && Object.hasOwn(read.respond, '_errors')) {
+          problems.push({ path: [...at, 'respond', '_errors'], message: 'is kept for stackpose', hint: 'a partial response lists its failed steps in _errors' });
+        }
         checkRouteTemplates(read, forwarded, at, problems);
         for (const loop of loops(read)) {
           problems.push({ path: [...at, 'steps', loop[0] ?? ''], message: `reads itself: ${loop.join(' -> ')}`, hint: 'a step can only read steps that finish before it starts' });
