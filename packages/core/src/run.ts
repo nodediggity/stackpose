@@ -46,12 +46,18 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
   const execute = async (name: string): Promise<void> => {
     await Promise.all((reads[name] ?? []).map(run));
     const step = route.steps[name];
-    if (step === undefined) return;
+    if (step === undefined || controller.signal.aborted) return;
     const values = { ...Object.fromEntries(results), request: input.request, env: input.env };
     const built = stepRequest(config, step, values);
     if (!built.ok) throw new Failed({ step: name, error: { message: built.error } });
     const { url, ...init } = built.value;
-    const read = await readResponse(await options.fetch(url, { ...init, signal: controller.signal }));
+    let response: Response;
+    try {
+      response = await options.fetch(url, { ...init, signal: controller.signal });
+    } catch {
+      throw new Failed({ step: name, error: { message: "the upstream couldn't be reached" } });
+    }
+    const read = await readResponse(response);
     if (!read.ok) throw new Failed({ step: name, error: read.error });
     results.set(name, read.value);
   };
@@ -59,6 +65,7 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
   try {
     await Promise.all(Object.keys(route.steps).map(run));
   } catch (error) {
+    controller.abort();
     if (error instanceof Failed) return { ok: false, failure: error.failure };
     throw error;
   }
