@@ -164,10 +164,13 @@ function writes(method: Method): boolean {
 
 const stepName = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const reservedStepNames = new Set(['request', 'env']);
+/** Server-Timing gives the route's whole time under this name, so no step can have it. */
+const routeTotal = 'total';
 
 function checkStepName(name: string): Omit<Problem, 'path'> | undefined {
   if (!stepName.test(name)) return { message: 'is not a valid step name', hint: 'use letters, digits and _, starting with a letter or _' };
   if (reservedStepNames.has(name)) return { message: 'is a reserved name', hint: '${request} and ${env} mean the incoming request and the environment' };
+  if (name === routeTotal) return { message: 'is kept for stackpose', hint: 'Server-Timing gives the route\'s whole time as "total"' };
   return undefined;
 }
 
@@ -232,7 +235,7 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
         record(step(declaredUpstreams), {
           atLeastOne: 'step',
           checkKey: checkStepName,
-          keysJson: { pattern: stepName.source, not: { enum: [...reservedStepNames] } },
+          keysJson: { pattern: stepName.source, not: { enum: [...reservedStepNames, routeTotal] } },
         }),
         'The upstream calls, by name. A step runs after the steps its ${...} references name.',
       ),
