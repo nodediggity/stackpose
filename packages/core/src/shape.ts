@@ -42,12 +42,43 @@ type FunctionMap = { readonly [key: string]: Json };
 const functions: { readonly [name: string]: (input: unknown, map: FunctionMap) => unknown } = {
   $first: (input) => (Array.isArray(input) ? (input[0] ?? undefined) : undefined),
   $count: (input) => (Array.isArray(input) ? input.length : undefined),
+  $number: (input) => {
+    if (typeof input === 'number') return input;
+    if (typeof input !== 'string' || !/^-?\d+(\.\d+)?$/.test(input.trim())) return undefined;
+    const number = Number(input);
+    return Number.isFinite(number) ? number : undefined;
+  },
+  $date: (input) => {
+    const time = typeof input === 'number' ? (Number.isInteger(input) ? input : NaN) : typeof input === 'string' ? isoTime(input) : NaN;
+    const date = new Date(time);
+    return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+  },
   $filter: (input, map) => {
     if (!Array.isArray(input)) return undefined;
     const where = Object.entries((map.where ?? {}) as FunctionMap).map(([key, wanted]) => [readReference(key), wanted] as const);
     return input.filter((each) => where.every(([reference, wanted]) => reference !== undefined && readPath(each, [reference.root, ...reference.path]) === wanted));
   },
 };
+
+const isoDateTime =
+  /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})T(?<hour>\d{2}):(?<minute>\d{2})(?::(?<second>\d{2})(?:\.(?<fraction>\d+))?)?(?:Z|(?<sign>[+-])(?<offsetHour>\d{2}):(?<offsetMinute>\d{2}))$/;
+
+/**
+ * Reads an ISO 8601 date-time that has an offset or `Z`, as milliseconds since 1970, or NaN. Each field is checked,
+ * so a date such as February 30 is refused rather than rolled into March, and fractions beyond milliseconds are cut.
+ */
+function isoTime(text: string): number {
+  const parts = isoDateTime.exec(text)?.groups;
+  if (!parts) return NaN;
+  const field = (name: string): number => Number(parts[name] ?? 0);
+  const [year, month, day, hour, minute, second] = ['year', 'month', 'day', 'hour', 'minute', 'second'].map(field) as [number, number, number, number, number, number];
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth || hour > 23 || minute > 59 || second > 59) return NaN;
+  if (field('offsetHour') > 23 || field('offsetMinute') > 59) return NaN;
+  const offset = (parts.sign === '-' ? -1 : 1) * (field('offsetHour') * 60 + field('offsetMinute'));
+  const milliseconds = Number((parts.fraction ?? '').slice(0, 3).padEnd(3, '0'));
+  return Date.UTC(year, month - 1, day, hour, minute - offset, second, milliseconds);
+}
 
 function read(text: string, values: Values, item: Item): unknown {
   if (!text.startsWith('$')) return text;

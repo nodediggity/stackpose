@@ -56,3 +56,52 @@ test('functions take $.x inside a $map, and other functions', () => {
   assert.ok(result.ok);
   assert.deepEqual(result.value, { unread: [2, 0] });
 });
+
+function one(respond: unknown): unknown {
+  const result = shape({ out: respond } as never, {});
+  assert.ok(result.ok);
+  return (result.value as { out?: unknown }).out;
+}
+
+test('$number keeps numbers and reads plain decimal strings; anything else gives no value', () => {
+  assert.equal(one({ $number: 12.5 }), 12.5);
+  assert.equal(one({ $number: '12.5' }), 12.5);
+  assert.equal(one({ $number: ' -3 ' }), -3);
+  assert.equal(one({ $number: '0' }), 0);
+  for (const input of ['', ' ', 'twelve', '1,234', '$12', '1e3', '0x10', '.5', '5.', '+5', '1.2.3', 'Infinity', '9'.repeat(400), true, null, [1], { a: 1 }]) {
+    assert.equal(one({ $number: input }), undefined, JSON.stringify(input));
+  }
+});
+
+test('$date writes ISO 8601 in UTC from a date-time with an offset or from milliseconds', () => {
+  assert.equal(one({ $date: '2026-12-22T09:30:00+01:00' }), '2026-12-22T08:30:00.000Z');
+  assert.equal(one({ $date: '2026-12-22T08:30:00Z' }), '2026-12-22T08:30:00.000Z');
+  assert.equal(one({ $date: '2026-12-22T08:30Z' }), '2026-12-22T08:30:00.000Z');
+  assert.equal(one({ $date: '2026-12-31T23:30:00.5-01:00' }), '2027-01-01T00:30:00.500Z');
+  assert.equal(one({ $date: '2026-12-22T08:30:00.123456Z' }), '2026-12-22T08:30:00.123Z');
+  assert.equal(one({ $date: '2024-02-29T00:00:00Z' }), '2024-02-29T00:00:00.000Z');
+  assert.equal(one({ $date: 0 }), '1970-01-01T00:00:00.000Z');
+  assert.equal(one({ $date: 1797928200000 }), '2026-12-22T08:30:00.000Z');
+});
+
+test('$date gives no value without an offset, or for other text or invalid dates', () => {
+  for (const input of [
+    '2026-12-22T08:30:00',
+    '2026-12-22',
+    '2026-12-22 08:30:00Z',
+    '2026-02-29T00:00:00Z',
+    '2026-13-01T00:00:00Z',
+    '2026-12-22T24:00:00Z',
+    '2026-12-22T08:60:00Z',
+    '2026-12-22T08:30:60Z',
+    '2026-12-22T08:30:00+24:00',
+    'Tue, 22 Dec 2026 08:30:00 GMT',
+    'yesterday',
+    1.5,
+    8.64e15 + 1,
+    true,
+    null,
+  ]) {
+    assert.equal(one({ $date: input }), undefined, JSON.stringify(input));
+  }
+});
