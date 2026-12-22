@@ -150,3 +150,22 @@ test("an upstream's headers may read env and the request's headers only", () => 
     { path: where('f'), message: "${request.body.k} can't be read in an upstream's headers", hint },
   ]);
 });
+
+test("a step's path can't have . or .. segments", () => {
+  const hint = 'write the path the upstream should receive, such as /users/me';
+  const steps = Object.fromEntries(
+    ['/a/../b', '/./a', '/a/..', '/a/%2E%2e/b', '/a/%2e', '/x/${user.id}/../y'].map((path, index) => [`s${index}`, { upstream: 'api', path }]),
+  );
+  steps.user = { upstream: 'api', path: '/me' };
+  assert.deepEqual(
+    problemsOf(inRoute({ steps })),
+    [0, 1, 2, 3, 4, 5].map((index) => ({ path: at(`s${index}`, 'path'), message: 'has a "." or ".." segment', hint })),
+  );
+});
+
+test("dots that aren't a whole segment, or are in the query, are fine in a step's path", () => {
+  const paths = ['/files/a.b', '/v1.2/..x', '/a/.well-known', '/search?next=a/../b', '/page#a/../b', '/x/a${user.id}..', '/x/.${user.id}', '/x/${user.id}.json'];
+  const steps = Object.fromEntries(paths.map((path, index) => [`s${index}`, { upstream: 'api', path }]));
+  const result = validateConfig(inRoute({ steps: { ...steps, user: { upstream: 'api', path: '/me' } } }));
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.problems));
+});
