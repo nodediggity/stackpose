@@ -1,4 +1,5 @@
 import type { Problem } from './problems.ts';
+import { loops } from './plan.ts';
 import { checkRouteTemplates, checkUpstreamTemplates } from './references.ts';
 import { closest, listed } from './suggest.ts';
 import {
@@ -202,6 +203,9 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
           problems.push({ path: [...at, 'steps'], message: 'can have only one step that writes', hint: `${listed(writing)} use POST, PUT, PATCH or DELETE` });
         }
         checkRouteTemplates(read, forwarded, at, problems);
+        for (const loop of loops(read)) {
+          problems.push({ path: [...at, 'steps', loop[0] ?? ''], message: `reads itself: ${loop.join(' -> ')}`, hint: 'a step can only read steps that finish before it starts' });
+        }
       },
     },
   );
