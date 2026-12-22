@@ -1,5 +1,5 @@
 import type { Problem } from './problems.ts';
-import { checkRouteTemplates } from './references.ts';
+import { checkRouteTemplates, checkUpstreamTemplates } from './references.ts';
 import { closest, listed } from './suggest.ts';
 import {
   describe,
@@ -95,6 +95,10 @@ const upstream = object({
   baseUrl: describe(baseUrl, 'The URL each step\'s path is added to, with http or https and no query.'),
   headers: optional(headers),
   timeout: optional(describe(duration(), 'How long each attempt may take, unless a step says otherwise.')),
+}, {
+  check(read, at, problems) {
+    checkUpstreamTemplates(read.headers, at, problems);
+  },
 });
 
 const path = refine(string(), { pattern: '^/' }, (text) => (text.startsWith('/') ? { value: text } : { message: 'must start with "/"' }));

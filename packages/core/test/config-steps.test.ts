@@ -60,7 +60,7 @@ test('a step names a declared upstream', () => {
 });
 
 test('a step path starts with a slash', () => {
-  assert.equal(acceptedStep({ path: '/users/${request.params.id}' }).path, '/users/${request.params.id}');
+  assert.equal(acceptedStep({ path: '/users/${request.query.id}' }).path, '/users/${request.query.id}');
   assert.deepEqual(problemsOf(withStep({ path: 'me' })), [{ path: at('path'), message: 'must start with "/"' }]);
 });
 
