@@ -22,6 +22,8 @@ export type HandlerOptions = {
    * set, and nowhere when `null`. Lines hold only names, codes and times: never bodies, headers, URLs or `env`.
    */
   readonly log?: ((line: string) => void) | null;
+  /** The most, in bytes, a request's body may hold (1 MB unless set) and an upstream's response body (5 MB). */
+  readonly limits?: { readonly requestBytes?: number; readonly upstreamBytes?: number };
 };
 
 /**
@@ -135,10 +137,10 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
     seen.route = found.route.path;
     const timing = (steps: readonly StepReport[]): Record<string, string> =>
       options.serverTiming === false ? {} : { 'server-timing': serverTiming(steps, clock.now() - began) };
-    const read = await whileWanted(request.signal, readRequest(request, found.params, forwarded));
+    const read = await whileWanted(request.signal, readRequest(request, found.params, forwarded, options.limits?.requestBytes));
     if (read === undefined) return fail(failureStatus.cancelled, cancelled, timing([]));
     if (!read.ok) return fail(read.error.code === 'request_too_large' ? 413 : 400, read, timing([]));
-    const run = await runRoute(config, found.route, { request: read.value, env }, { ...options, signal: request.signal });
+    const run = await runRoute(config, found.route, { request: read.value, env }, { ...options, signal: request.signal, ...(options.limits?.upstreamBytes === undefined ? {} : { upstreamBytes: options.limits.upstreamBytes }) });
     seen.steps = run.steps;
     if (!run.ok && run.failure.step === undefined) seen.routeFailed = true;
     if (!run.ok) return fail(failureStatus[run.failure.error.code], run.failure, timing(run.steps));
