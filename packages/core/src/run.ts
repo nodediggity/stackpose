@@ -40,6 +40,9 @@ export type RunOptions = { readonly fetch: Fetch; readonly clock?: Clock };
 /** Each attempt's limit when neither the step nor its upstream sets one. */
 export const defaultStepTimeout = 5_000;
 
+/** A route's budget, for the whole request, when the route sets none. */
+export const defaultRouteTimeout = 10_000;
+
 /** What a route's templates read besides its steps. */
 export type RouteInput = { readonly request: unknown; readonly env: { readonly [name: string]: string } };
 
@@ -50,12 +53,12 @@ export type PartialStep = { readonly step: string; readonly code: StepErrorCode;
 
 export type StepsRun =
   | { readonly ok: true; readonly results: { readonly [step: string]: unknown }; readonly partial: readonly PartialStep[] }
-  | { readonly ok: false; readonly failure: StepFailure };
+  | { readonly ok: false; readonly failure: RouteFailure };
 
 class Failed extends Error {
-  readonly failure: StepFailure;
+  readonly failure: RouteFailure;
 
-  constructor(failure: StepFailure) {
+  constructor(failure: RouteFailure) {
     super(failure.error.message);
     this.failure = failure;
   }
@@ -107,12 +110,20 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
     }
   };
 
+  const budget = route.timeout ?? defaultRouteTimeout;
+  const timer = new AbortController();
+  const overBudget = (options.clock ?? platformClock).wait(budget, timer.signal).then(() => {
+    throw new Failed({ error: { code: 'budget_exceeded', message: `no response within ${budget}ms` } });
+  });
   try {
-    await Promise.all(Object.keys(route.steps).map(run));
+    await Promise.race([Promise.all(Object.keys(route.steps).map(run)), overBudget]);
   } catch (error) {
     controller.abort();
     if (error instanceof Failed) return { ok: false, failure: error.failure };
     throw error;
+  } finally {
+    timer.abort();
+    overBudget.catch(() => {});
   }
   const names = Object.keys(route.steps);
   return {
