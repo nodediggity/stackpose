@@ -35,13 +35,21 @@ export const platformClock: Clock = {
     }),
 };
 
-export type RunOptions = { readonly fetch: Fetch; readonly clock?: Clock };
+export type RunOptions = {
+  readonly fetch: Fetch;
+  readonly clock?: Clock;
+  /** A number from 0 up to 1, for spreading out retries. */
+  readonly random?: () => number;
+};
 
 /** Each attempt's limit when neither the step nor its upstream sets one. */
 export const defaultStepTimeout = 5_000;
 
 /** A route's budget, for the whole request, when the route sets none. */
 export const defaultRouteTimeout = 10_000;
+
+/** The longest wait before a step's first retry; it doubles for each one after. */
+export const retryBackoff = 100;
 
 /** What a route's templates read besides its steps. */
 export type RouteInput = { readonly request: unknown; readonly env: { readonly [name: string]: string } };
@@ -73,6 +81,9 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
   const failed = new Map<string, StepFailure>();
   const started = new Map<string, Promise<void>>();
   const controller = new AbortController();
+  const clock = options.clock ?? platformClock;
+  const budget = route.timeout ?? defaultRouteTimeout;
+  const deadline = clock.now() + budget;
 
   const run = (name: string): Promise<void> => {
     let running = started.get(name);
@@ -90,7 +101,7 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
     let failure = (reads[name] ?? []).map((other) => failed.get(other)).find((each) => each !== undefined);
     if (failure === undefined) {
       const values = { ...Object.fromEntries(results), request: input.request, env: input.env };
-      const read = await call(config, step, values, options, controller.signal);
+      const read = await call(config, step, values, options, controller.signal, deadline);
       if (read.ok) return void results.set(name, read.value);
       failure = { step: name, error: read.error };
     }
@@ -110,9 +121,8 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
     }
   };
 
-  const budget = route.timeout ?? defaultRouteTimeout;
   const timer = new AbortController();
-  const overBudget = (options.clock ?? platformClock).wait(budget, timer.signal).then(() => {
+  const overBudget = clock.wait(budget, timer.signal).then(() => {
     throw new Failed({ error: { code: 'budget_exceeded', message: `no response within ${budget}ms` } });
   });
   try {
@@ -133,22 +143,43 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
   };
 }
 
-/** Makes one attempt at a step's call and reads its answer, within the step's timeout. */
-async function call(config: Config, step: Step, values: Values, options: RunOptions, signal: AbortSignal): Promise<StepRead> {
+/**
+ * Makes a step's call, retrying 5xx answers, unreachable upstreams and timeouts up to `retry.attempts` more times,
+ * after a random wait that doubles each time, while the attempt can still end within the route's budget.
+ */
+async function call(config: Config, step: Step, values: Values, options: RunOptions, signal: AbortSignal, deadline: number): Promise<StepRead> {
   const built = stepRequest(config, step, values);
   if (!built.ok) return { ok: false, error: { code: 'missing_value', message: built.error } };
-  const { url, ...init } = built.value;
+  const clock = options.clock ?? platformClock;
   const timeout = step.timeout ?? config.upstreams[step.upstream]?.timeout ?? defaultStepTimeout;
+  for (let retry = 0; ; retry += 1) {
+    const read = await attempt(built.value, timeout, options.fetch, clock, signal);
+    if (read.ok || retry >= step.retry.attempts || !retryable(read.error)) return read;
+    const pause = (options.random ?? Math.random)() * retryBackoff * 2 ** retry;
+    if (clock.now() + pause + timeout > deadline) return read;
+    await clock.wait(pause, signal);
+    if (signal.aborted) return read;
+  }
+}
+
+function retryable(error: StepError): boolean {
+  if (error.code === 'upstream_status') return (error.status ?? 0) >= 500;
+  return error.code === 'upstream_unreachable' || error.code === 'upstream_timeout';
+}
+
+/** Makes one attempt at a step's call and reads its answer, within `timeout`. */
+async function attempt(request: StepRequest, timeout: number, fetch: Fetch, clock: Clock, signal: AbortSignal): Promise<StepRead> {
+  const { url, ...init } = request;
   const attempt = new AbortController();
   const stop = () => attempt.abort();
   signal.addEventListener('abort', stop);
   const timer = new AbortController();
-  const timedOut = (options.clock ?? platformClock).wait(timeout, timer.signal).then((): StepRead => {
+  const timedOut = clock.wait(timeout, timer.signal).then((): StepRead => {
     attempt.abort();
     return { ok: false, error: { code: 'upstream_timeout', message: `no answer within ${timeout}ms` } };
   });
   try {
-    return await Promise.race([send(url, init, options.fetch, attempt.signal), timedOut]);
+    return await Promise.race([send(url, init, fetch, attempt.signal), timedOut]);
   } finally {
     timer.abort();
     signal.removeEventListener('abort', stop);
