@@ -178,6 +178,7 @@
               "additionalProperties": false
             },
             "minProperties": 1,
+            "maxProperties": 20,
             "propertyNames": {
               "type": "string",
               "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",

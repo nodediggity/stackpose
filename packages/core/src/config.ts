@@ -167,6 +167,9 @@ const reservedStepNames = new Set(['request', 'env']);
 /** Server-Timing gives the route's whole time under this name, so no step can have it. */
 const routeTotal = 'total';
 
+/** The most steps a route may have, so one request can't fan out without bound. */
+const maxSteps = 20;
+
 function checkStepName(name: string): Omit<Problem, 'path'> | undefined {
   if (!stepName.test(name)) return { message: 'is not a valid step name', hint: 'use letters, digits and _, starting with a letter or _' };
   if (reservedStepNames.has(name)) return { message: 'is a reserved name', hint: '${request} and ${env} mean the incoming request and the environment' };
@@ -234,6 +237,7 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
       steps: describe(
         record(step(declaredUpstreams), {
           atLeastOne: 'step',
+          atMost: { count: maxSteps, nouns: 'steps', within: 'a route' },
           checkKey: checkStepName,
           keysJson: { pattern: stepName.source, not: { enum: [...reservedStepNames, routeTotal] } },
         }),
