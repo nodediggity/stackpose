@@ -65,3 +65,8 @@ test('a value that completes an encoded dot, %2e, is an error too', () => {
     error: '${request.query.E} makes a "." or ".." segment in the path',
   });
 });
+
+test("a value that can't be put in a URL is an error, not a crash", () => {
+  const broken = { request: { query: { id: 'a\uD800b' } } };
+  assert.deepEqual(renderPath('/items/${request.query.id}', broken), { ok: false, error: "${request.query.id} can't be put in a URL" });
+});
