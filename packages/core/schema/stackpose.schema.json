@@ -27,7 +27,21 @@
             },
             "propertyNames": {
               "type": "string",
-              "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+              "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+              "not": {
+                "enum": [
+                  "connection",
+                  "keep-alive",
+                  "te",
+                  "trailer",
+                  "transfer-encoding",
+                  "upgrade",
+                  "proxy-authorization",
+                  "proxy-authenticate",
+                  "host",
+                  "content-length"
+                ]
+              }
             }
           },
           "timeout": {
@@ -120,7 +134,21 @@
                   },
                   "propertyNames": {
                     "type": "string",
-                    "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+                    "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+                    "not": {
+                      "enum": [
+                        "connection",
+                        "keep-alive",
+                        "te",
+                        "trailer",
+                        "transfer-encoding",
+                        "upgrade",
+                        "proxy-authorization",
+                        "proxy-authenticate",
+                        "host",
+                        "content-length"
+                      ]
+                    }
                   }
                 },
                 "body": {

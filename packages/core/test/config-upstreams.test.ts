@@ -63,3 +63,18 @@ test('an unknown key in an upstream is a problem', () => {
     { path: at('baseURL'), message: 'is not a known key', hint: 'did you mean "baseUrl"?' },
   ]);
 });
+
+test("headers can't set connection headers, host or content-length, in any case", () => {
+  const connection = "it belongs to one connection, so stackpose never sends it";
+  const headers = { Connection: 'close', 'keep-alive': 'x', te: 'x', trailer: 'x', 'Transfer-Encoding': 'chunked', upgrade: 'x', 'proxy-authorization': 'x', 'proxy-authenticate': 'x', Host: 'evil.example.com', 'content-length': '1' };
+  assert.deepEqual(problemsOf(withUpstream({ baseUrl: 'https://api.example.com', headers })), [
+    ...['Connection', 'keep-alive', 'te', 'trailer', 'Transfer-Encoding', 'upgrade', 'proxy-authorization', 'proxy-authenticate'].map((name) => ({ path: at('headers', name), message: "can't be set", hint: connection })),
+    { path: at('headers', 'Host'), message: "can't be set", hint: "each upstream's host comes from its baseUrl" },
+    { path: at('headers', 'content-length'), message: "can't be set", hint: 'it is worked out from the body' },
+  ]);
+});
+
+test("a step's headers can't set them either", () => {
+  const config = { ...minimal(), routes: [{ path: '/home', steps: { user: { upstream: 'api', path: '/me', headers: { host: 'x', 'x-ok': 'y' } } }, respond: null }] };
+  assert.deepEqual(problemsOf(config), [{ path: ['routes', 0, 'steps', 'user', 'headers', 'host'], message: "can't be set", hint: "each upstream's host comes from its baseUrl" }]);
+});
