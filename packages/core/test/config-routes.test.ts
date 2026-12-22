@@ -69,7 +69,7 @@ test("respond can't hold values JSON can't", () => {
 
 test('an unknown key in a route is a problem', () => {
   assert.deepEqual(problemsOf(withRoute({ response: {} })), [
-    { path: at('response'), message: 'is not a known key', hint: 'expected one of path, method, steps, respond' },
+    { path: at('response'), message: 'is not a known key', hint: 'expected one of path, method, steps, respond, timeout' },
   ]);
 });
 
@@ -89,4 +89,13 @@ test('a respond that refers to itself, as a YAML alias can, is a problem, not a 
 test('a respond that uses the same value twice, as a YAML alias can, is fine', () => {
   const shared = { id: '$user.id' };
   assert.deepEqual(acceptedRoute({ respond: { owner: shared, author: shared } }).respond, { owner: shared, author: shared });
+});
+
+test("a route's timeout, its budget, is a duration and is left out when not written", () => {
+  assert.equal(acceptedRoute({ timeout: '2s' }).timeout, 2000);
+  assert.equal(acceptedRoute({ timeout: 1500 }).timeout, 1500);
+  assert.equal(acceptedRoute({}).timeout, undefined);
+  assert.deepEqual(problemsOf(withRoute({ timeout: '0s' })), [
+    { path: at('timeout'), message: 'must be a duration of at least 1ms', hint: 'try "800ms" or "2s"' },
+  ]);
 });

@@ -191,6 +191,21 @@
           },
           "respond": {
             "description": "The response, with $path references to the steps' results."
+          },
+          "timeout": {
+            "description": "How long the whole request may take, 10s unless set.",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Milliseconds."
+              },
+              {
+                "type": "string",
+                "pattern": "^(\\d+)(?:\\.(\\d+))?(ms|s|m|h)$",
+                "description": "Such as \"800ms\", \"2s\", \"1.5s\", \"1m\" or \"1h\"."
+              }
+            ]
           }
         },
         "required": [

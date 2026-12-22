@@ -60,6 +60,8 @@ export type Route = {
   readonly method: Method;
   readonly steps: { readonly [name: string]: Step };
   readonly respond: Json;
+  /** Milliseconds the whole request may take. */
+  readonly timeout?: number;
 };
 
 export type Config = {
@@ -195,6 +197,7 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
         'The upstream calls, by name. A step runs after the steps its ${...} references name.',
       ),
       respond: describe(json(), 'The response, with $path references to the steps\' results.'),
+      timeout: optional(describe(duration(), 'How long the whole request may take, 10s unless set.')),
     },
     {
       check(read, at, problems) {

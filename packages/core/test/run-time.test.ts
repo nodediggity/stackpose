@@ -66,8 +66,58 @@ test('an answer in time stops its timer', async () => {
   const clock = fakeClock();
   const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock });
   await settle();
-  assert.equal(clock.waiting(), 1);
+  assert.equal(clock.waiting(), 2, "the step's timer and the route's budget");
   upstream.call('/me').answer(200, { id: 1 });
   assert.deepEqual(await running, { ok: true, results: { user: { id: 1 } }, partial: [] });
+  assert.equal(clock.waiting(), 0);
+});
+
+test("the route's budget aborts every step and fails the route, whatever their policies", async () => {
+  const config = routeConfig({
+    user: { upstream: 'api', path: '/me', timeout: '5s', onError: 'omit' },
+    feed: { upstream: 'api', path: '/feed', timeout: '5s', onError: 'partial' },
+  });
+  const timed = { ...config, routes: [{ ...config.routes[0]!, timeout: 1000 }] };
+  const upstream = fakeUpstream();
+  const clock = fakeClock();
+  let done = false;
+  const running = runSteps(timed, timed.routes[0]!, input, { fetch: upstream.fetch, clock }).finally(() => (done = true));
+  await clock.advance(999);
+  assert.equal(done, false);
+  await clock.advance(1);
+  assert.deepEqual(await running, { ok: false, failure: { error: { code: 'budget_exceeded', message: 'no response within 1000ms' } } });
+  assert.equal(upstream.call('/me').aborted, true);
+  assert.equal(upstream.call('/feed').aborted, true);
+  assert.equal(clock.waiting(), 0);
+});
+
+test('the budget is 10 s when the route sets none, and counts across steps that run one after another', async () => {
+  const config = routeConfig({
+    user: { upstream: 'api', path: '/me', timeout: '20s' },
+    recs: { upstream: 'api', path: '/recs/${user.id}', timeout: '20s' },
+  });
+  const upstream = fakeUpstream();
+  const clock = fakeClock();
+  let done = false;
+  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock }).finally(() => (done = true));
+  await clock.advance(6000);
+  upstream.call('/me').answer(200, { id: 'u1' });
+  await clock.advance(3999);
+  assert.equal(done, false);
+  assert.equal(upstream.call('/recs/u1').aborted, false);
+  await clock.advance(1);
+  assert.equal((await running).ok, false);
+  assert.equal(upstream.call('/recs/u1').aborted, true);
+});
+
+test('a route that finishes in time leaves no timers waiting', async () => {
+  const config = routeConfig({ user: { upstream: 'api', path: '/me' } });
+  const upstream = fakeUpstream();
+  const clock = fakeClock();
+  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock });
+  await settle();
+  assert.equal(clock.waiting(), 2);
+  upstream.call('/me').answer(200, {});
+  assert.equal((await running).ok, true);
   assert.equal(clock.waiting(), 0);
 });
