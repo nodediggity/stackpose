@@ -12,6 +12,24 @@ export type HandlerOptions = {
   readonly serverTiming?: boolean;
   /** Where the health check answers, `/__stackpose/health` unless moved; `null` turns it off. */
   readonly healthPath?: string | null;
+  /**
+   * Called once for every request but the health check, after its response is built. An error it throws, or a
+   * promise it returns that rejects, is caught: metrics never change a response.
+   */
+  readonly onMetrics?: (report: RequestMetrics) => unknown;
+};
+
+/**
+ * What one request did: the route it matched, by its path pattern, or `null`; the status it was answered with, and the
+ * error code when that isn't 200; its whole time; and each step that ran. Frozen.
+ */
+export type RequestMetrics = {
+  readonly route: string | null;
+  readonly method: string;
+  readonly status: number;
+  readonly durationMs: number;
+  readonly code?: string;
+  readonly steps: readonly StepReport[];
 };
 
 export type HandleContext = { readonly env: { readonly [name: string]: string } };
@@ -72,23 +90,34 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
   const forwarded = config.forwardHeaders ?? [];
   const healthPath = options.healthPath === undefined ? '/__stackpose/health' : options.healthPath;
   const clock = options.clock ?? platformClock;
-  const answer = async (request: Request, env: HandleContext['env']): Promise<Response> => {
+  /** What answering a request found out, for its metrics. */
+  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; health?: true };
+  const answer = async (request: Request, env: HandleContext['env'], seen: Seen, began: number): Promise<Response> => {
+    const fail = (status: number, failure: Parameters<typeof errorResponse>[1], headers?: { readonly [name: string]: string }) => {
+      seen.code = failure.error.code;
+      return errorResponse(status, failure, headers);
+    };
     const pathname = new URL(request.url).pathname;
     if (pathname === healthPath) {
+      seen.health = true;
       if (request.method !== 'GET' && request.method !== 'HEAD') return notAllowed(['GET', 'HEAD']);
       return new Response('ok', { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
     }
     const found = routes.match(request.method, pathname);
-    if (found.kind === 'not_found') return errorResponse(404, { error: { code: 'not_found', message: 'no route has this path' } });
-    if (found.kind === 'method_not_allowed') return notAllowed(found.allow);
-    if (found.kind === 'invalid_path') return errorResponse(400, { error: { code: 'invalid_request', message: "the path isn't valid percent-encoding" } });
-    const began = clock.now();
+    if (found.kind === 'not_found') return fail(404, { error: { code: 'not_found', message: 'no route has this path' } });
+    if (found.kind === 'method_not_allowed') {
+      seen.code = 'method_not_allowed';
+      return notAllowed(found.allow);
+    }
+    if (found.kind === 'invalid_path') return fail(400, { error: { code: 'invalid_request', message: "the path isn't valid percent-encoding" } });
+    seen.route = found.route.path;
     const timing = (steps: readonly StepReport[]): Record<string, string> =>
       options.serverTiming === false ? {} : { 'server-timing': serverTiming(steps, clock.now() - began) };
     const read = await readRequest(request, found.params, forwarded);
-    if (!read.ok) return errorResponse(400, read, timing([]));
+    if (!read.ok) return fail(400, read, timing([]));
     const run = await runRoute(config, found.route, { request: read.value, env }, { ...options, signal: request.signal });
-    if (!run.ok) return errorResponse(failureStatus[run.failure.error.code], run.failure, timing(run.steps));
+    seen.steps = run.steps;
+    if (!run.ok) return fail(failureStatus[run.failure.error.code], run.failure, timing(run.steps));
     const headers: Record<string, string> = { 'content-type': jsonType, 'cache-control': 'no-store', ...timing(run.steps) };
     if (run.partial.length === 0) return new Response(JSON.stringify(run.value), { status: 200, headers });
     headers['x-stackpose-partial'] = 'true';
@@ -97,7 +126,25 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
     return new Response(JSON.stringify(body), { status: 200, headers });
   };
   return async (request, { env }) => {
-    const response = await answer(request, env);
+    const began = clock.now();
+    const seen: Seen = { route: null, steps: [] };
+    const response = await answer(request, env, seen, began);
+    if (options.onMetrics !== undefined && seen.health === undefined) {
+      const { route, steps, code } = seen;
+      const report: RequestMetrics = Object.freeze({
+        route,
+        method: request.method,
+        status: response.status,
+        durationMs: clock.now() - began,
+        ...(code === undefined ? {} : { code }),
+        steps,
+      });
+      try {
+        Promise.resolve(options.onMetrics(report)).catch(() => {});
+      } catch {
+        // Metrics never change a response.
+      }
+    }
     return request.method === 'HEAD' ? withoutBody(response) : response;
   };
 }
