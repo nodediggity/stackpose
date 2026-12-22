@@ -1,8 +1,9 @@
-import type { Config, Route } from './config.ts';
+import type { Config, Route, Step } from './config.ts';
 import { dependencies } from './plan.ts';
 import { stepRequest } from './request.ts';
 import { shape } from './shape.ts';
-import { readResponse, type RouteError, type StepError } from './response.ts';
+import type { Values } from './render.ts';
+import { readResponse, type RouteError, type StepError, type StepRead } from './response.ts';
 
 /** What the core calls upstreams with: the platform's fetch, or a test's. */
 export type Fetch = (
@@ -49,18 +50,10 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
     const step = route.steps[name];
     if (step === undefined || controller.signal.aborted) return;
     const values = { ...Object.fromEntries(results), request: input.request, env: input.env };
-    const built = stepRequest(config, step, values);
-    if (!built.ok) throw new Failed({ step: name, error: { code: 'missing_value', message: built.error } });
-    const { url, ...init } = built.value;
-    let response: Response;
-    try {
-      response = await options.fetch(url, { ...init, signal: controller.signal });
-    } catch {
-      throw new Failed({ step: name, error: { code: 'upstream_unreachable', message: "the upstream couldn't be reached" } });
-    }
-    const read = await readResponse(response);
-    if (!read.ok) throw new Failed({ step: name, error: read.error });
-    results.set(name, read.value);
+    const read = await call(config, step, values, options.fetch, controller.signal);
+    if (read.ok) results.set(name, read.value);
+    else if (step.onError === 'default') results.set(name, step.default);
+    else if (step.onError !== 'omit') throw new Failed({ step: name, error: read.error });
   };
 
   try {
@@ -71,6 +64,20 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
     throw error;
   }
   return { ok: true, results: Object.fromEntries(Object.keys(route.steps).map((name) => [name, results.get(name)])) };
+}
+
+/** Makes one step's call and reads its answer. */
+async function call(config: Config, step: Step, values: Values, fetch: Fetch, signal: AbortSignal): Promise<StepRead> {
+  const built = stepRequest(config, step, values);
+  if (!built.ok) return { ok: false, error: { code: 'missing_value', message: built.error } };
+  const { url, ...init } = built.value;
+  let response: Response;
+  try {
+    response = await fetch(url, { ...init, signal });
+  } catch {
+    return { ok: false, error: { code: 'upstream_unreachable', message: "the upstream couldn't be reached" } };
+  }
+  return readResponse(response);
 }
 
 /** Why a route failed: a step, or the route itself, such as a `respond` that shaped to nothing. */
