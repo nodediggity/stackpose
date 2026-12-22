@@ -33,3 +33,55 @@ function* roots(text: string): Generator<string> {
   if (!parsed.ok) return;
   for (const part of parsed.template) if (typeof part !== 'string') yield part.root;
 }
+
+/**
+ * The loops among a route's steps, one for each group of steps that read each other,
+ * each starting and ending at the group's first step in written order.
+ */
+export function loops(route: Route): readonly (readonly string[])[] {
+  const reads = dependencies(route);
+  const found: string[][] = [];
+  const inLoop = new Set<string>();
+  for (const start of Object.keys(reads)) {
+    if (inLoop.has(start)) continue;
+    const loop = shortestWayBack(start, reads);
+    if (loop === undefined) continue;
+    found.push(loop);
+    for (const name of Object.keys(reads)) if (reaches(start, name, reads) && reaches(name, start, reads)) inLoop.add(name);
+  }
+  return found;
+}
+
+function shortestWayBack(start: string, reads: Dependencies): string[] | undefined {
+  const cameFrom = new Map<string, string>();
+  const queue = [start];
+  for (const name of queue) {
+    for (const next of reads[name] ?? []) {
+      if (next === start) {
+        const between: string[] = [];
+        for (let at = name; at !== start; at = cameFrom.get(at) ?? start) between.unshift(at);
+        return [start, ...between, start];
+      }
+      if (!cameFrom.has(next)) {
+        cameFrom.set(next, name);
+        queue.push(next);
+      }
+    }
+  }
+  return undefined;
+}
+
+function reaches(from: string, to: string, reads: Dependencies): boolean {
+  const seen = new Set([from]);
+  const queue = [from];
+  for (const name of queue) {
+    for (const next of reads[name] ?? []) {
+      if (next === to) return true;
+      if (!seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return false;
+}

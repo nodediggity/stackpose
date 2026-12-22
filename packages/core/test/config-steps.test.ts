@@ -73,7 +73,7 @@ test('a step method is one of six, and defaults to GET', () => {
 });
 
 test('query values are strings, numbers or booleans', () => {
-  const query = { userId: '${user.id}', limit: 3, fresh: true };
+  const query = { userId: '${request.query.user}', limit: 3, fresh: true };
   assert.deepEqual(acceptedStep({ query }).query, query);
   assert.deepEqual(acceptedStep({ query: {} }).query, {});
   assert.deepEqual(problemsOf(withStep({ query: { ids: [1, 2], since: null } })), [
