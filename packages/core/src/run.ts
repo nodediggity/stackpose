@@ -226,7 +226,7 @@ async function call(
   progress: { attempts: number },
 ): Promise<StepRead> {
   const built = stepRequest(config, step, values);
-  if (!built.ok) return { ok: false, error: { code: 'missing_value', message: built.error } };
+  if (!built.ok) return { ok: false, error: built.error };
   const clock = options.clock ?? platformClock;
   const timeout = step.timeout ?? config.upstreams[step.upstream]?.timeout ?? defaultStepTimeout;
   for (let retry = 0; ; retry += 1) {

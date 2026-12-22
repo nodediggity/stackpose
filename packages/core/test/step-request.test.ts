@@ -29,7 +29,7 @@ const values = {
 function built(step: Record<string, unknown>, upstream: Record<string, unknown> = {}) {
   const { config, step: read } = setup(step, upstream);
   const result = stepRequest(config, read, values);
-  assert.ok(result.ok, result.ok ? '' : result.error);
+  assert.ok(result.ok, result.ok ? '' : result.error.message);
   return result.value;
 }
 
@@ -86,11 +86,26 @@ test("a value that can't be rendered fails the step, saying where", () => {
     const { config, step: read } = setup(step, upstream);
     const result = stepRequest(config, read, values);
     assert.equal(result.ok, false);
-    return result.ok ? '' : result.error;
+    if (result.ok) return '';
+    assert.equal(result.error.code, 'missing_value');
+    return result.error.message;
   };
   assert.equal(failed({ path: '/x/${user.team}' }), 'path: no value for ${user.team}');
   assert.equal(failed({ path: '/x', query: { q: 'team ${user.team}' } }), 'query.q: no value for ${user.team}');
   assert.equal(failed({ path: '/x', headers: { 'x-a': 'a ${user.team}' } }), 'headers.x-a: no value for ${user.team}');
   assert.equal(failed({ path: '/x' }, { headers: { 'x-key': 'key ${env.MISSING}' } }), 'upstream headers.x-key: no value for ${env.MISSING}');
   assert.equal(failed({ method: 'POST', path: '/x', body: { a: 'a ${user.team}' } }), 'body: no value for ${user.team}');
+});
+
+test("a header value with a line break or NUL fails the step, since a header can't hold one", () => {
+  const invalid = (where: string) => ({ ok: false, error: { code: 'invalid_value', message: `${where}: the value has a line break or NUL, which a header can't hold` } });
+  for (const bad of ['a\nb', 'a\rb', 'a\r\nx-admin: 1', 'a\u0000b']) {
+    const sent = { ...values, request: { ...values.request, query: { q: bad } } };
+    const { config, step } = setup({ path: '/x', headers: { 'x-q': '${request.query.q}' } });
+    assert.deepEqual(stepRequest(config, step, sent), invalid('headers.x-q'), JSON.stringify(bad));
+    const upstream = setup({ path: '/x' }, { headers: { 'x-key': 'k ${env.KEY}' } });
+    assert.deepEqual(stepRequest(upstream.config, upstream.step, { ...values, env: { KEY: bad } }), invalid('upstream headers.x-key'), JSON.stringify(bad));
+  }
+  const fine = setup({ path: '/x', query: { q: '${request.query.q}' }, headers: { 'x-q': 'tab\there' } });
+  assert.ok(stepRequest(fine.config, fine.step, { ...values, request: { ...values.request, query: { q: 'a\nb' } } }).ok);
 });

@@ -172,3 +172,11 @@ test('a limit left out keeps its default', async () => {
   const { handle } = handlerWith({ upstreamBytes: 10 });
   await expectError(await handle(post(`"${'a'.repeat(1_000_000)}"`), { env }), 413, { code: 'request_too_large', message: "the request's body is over 1 MB" });
 });
+
+test('a header value with a line break gives 502 invalid_value, and no upstream is called', async () => {
+  const { upstream, handle } = handler({ user: { upstream: 'api', path: '/me', headers: { 'x-name': '${request.body.name}' } } });
+  const response = await handle(post('{"name":"ada\\r\\nx-admin: true"}'), { env });
+  await expectError(response, 502, { code: 'invalid_value', message: "headers.x-name: the value has a line break or NUL, which a header can't hold", step: 'user' });
+  await settle();
+  assert.equal(upstream.calls.length, 0);
+});

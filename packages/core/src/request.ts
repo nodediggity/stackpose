@@ -1,5 +1,5 @@
 import type { Config, Method, Step } from './config.ts';
-import { renderJson, renderPath, renderText, type Rendered, type Values } from './render.ts';
+import { renderJson, renderPath, renderText, type Values } from './render.ts';
 
 /** What a step sends: header names are in lower case, and the body is JSON text. */
 export type StepRequest = {
@@ -9,10 +9,18 @@ export type StepRequest = {
   readonly body?: string;
 };
 
+/** Why a step's request couldn't be built: a value it needs is missing, or can't be sent. */
+export type BuildError = { readonly code: 'missing_value' | 'invalid_value'; readonly message: string };
+
+export type Built = { readonly ok: true; readonly value: StepRequest } | { readonly ok: false; readonly error: BuildError };
+
+/** Line breaks and NUL, which no header value can hold. */
+const unsendable = /[\r\n\0]/;
+
 /** Builds the request a step sends, from a validated config and the values its templates read. */
-export function stepRequest(config: Config, step: Step, values: Values): Rendered<StepRequest> {
+export function stepRequest(config: Config, step: Step, values: Values): Built {
   const upstream = config.upstreams[step.upstream];
-  if (upstream === undefined) return { ok: false, error: `unknown upstream "${step.upstream}"` };
+  if (upstream === undefined) return { ok: false, error: { code: 'missing_value', message: `unknown upstream "${step.upstream}"` } };
 
   const path = renderPath(step.path, values);
   if (!path.ok) return failed('path', path.error);
@@ -28,6 +36,9 @@ export function stepRequest(config: Config, step: Step, values: Values): Rendere
     for (const [name, value] of Object.entries(written ?? {})) {
       const text = renderText(value, values);
       if (!text.ok) return failed(`${where}.${name}`, text.error);
+      if (text.value !== undefined && unsendable.test(text.value)) {
+        return failed(`${where}.${name}`, "the value has a line break or NUL, which a header can't hold", 'invalid_value');
+      }
       if (text.value !== undefined) headers[name.toLowerCase()] = text.value;
     }
   }
@@ -39,6 +50,6 @@ export function stepRequest(config: Config, step: Step, values: Values): Rendere
   return { ok: true, value: { method: step.method, url: url.href, headers, body: JSON.stringify(body.value) } };
 }
 
-function failed(where: string, error: string): Rendered<never> {
-  return { ok: false, error: `${where}: ${error}` };
+function failed(where: string, error: string, code: BuildError['code'] = 'missing_value'): Built {
+  return { ok: false, error: { code, message: `${where}: ${error}` } };
 }
