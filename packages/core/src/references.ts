@@ -31,6 +31,7 @@ export function checkRouteTemplates(route: Route, forwarded: readonly string[], 
   for (const [name, step] of Object.entries(route.steps)) {
     const stepAt = [...at, 'steps', name];
     checkTemplate(step.path, [...stepAt, 'path'], outside, problems);
+    checkDotSegments(step.path, [...stepAt, 'path'], problems);
     for (const [key, value] of Object.entries(step.query ?? {})) {
       if (typeof value === 'string') checkTemplate(value, [...stepAt, 'query', key], outside, problems);
     }
@@ -39,6 +40,16 @@ export function checkRouteTemplates(route: Route, forwarded: readonly string[], 
     }
     if (step.body !== undefined) checkJson(step.body, [...stepAt, 'body'], outside, problems);
   }
+}
+
+function checkDotSegments(text: string, at: Path, problems: Problem[]): void {
+  const parsed = parseTemplate(text);
+  if (!parsed.ok) return;
+  // A reference's value is checked when it's rendered; here only the text written around it counts.
+  const written = parsed.template.map((part) => (typeof part === 'string' ? part : '\0')).join('');
+  const beforeQuery = written.split(/[?#]/, 1)[0] ?? '';
+  const dots = beforeQuery.split('/').some((segment) => /^(\.|%2e){1,2}$/i.test(segment));
+  if (dots) problems.push({ path: at, message: 'has a "." or ".." segment', hint: 'write the path the upstream should receive, such as /users/me' });
 }
 
 function checkJson(value: Json, at: Path, place: Place, problems: Problem[]): void {
