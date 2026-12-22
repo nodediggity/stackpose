@@ -48,6 +48,14 @@ const functions: { readonly [name: string]: (input: unknown, map: FunctionMap) =
     const number = Number(input);
     return Number.isFinite(number) ? number : undefined;
   },
+  $minor: (input, map) => {
+    const places = Object.hasOwn(map, 'places') ? map.places : 2;
+    if (typeof places !== 'number' || !Number.isInteger(places) || places < 0 || places > 4) return undefined;
+    const money = typeof input === 'number' ? moneyParts(String(input)) : typeof input === 'string' ? moneyParts(input.trim()) : undefined;
+    if (!money || money.fraction.length > places) return undefined;
+    const minor = Number(`${money.whole}${money.fraction.padEnd(places, '0')}`);
+    return Number.isSafeInteger(minor) ? money.sign * minor : undefined;
+  },
   $date: (input) => {
     const time = typeof input === 'number' ? (Number.isInteger(input) ? input : NaN) : typeof input === 'string' ? isoTime(input) : NaN;
     const date = new Date(time);
@@ -59,6 +67,22 @@ const functions: { readonly [name: string]: (input: unknown, map: FunctionMap) =
     return input.filter((each) => where.every(([reference, wanted]) => reference !== undefined && readPath(each, [reference.root, ...reference.path]) === wanted));
   },
 };
+
+const currency = String.raw`(?:\p{Sc}|[A-Z]{3})`;
+const moneyText = new RegExp(
+  String.raw`^(?<before>-)?(?:(?<prefix>${currency}) ?)?(?<after>-)?(?<whole>\d{1,3}(?:,\d{3})+|\d+)(?:\.(?<fraction>\d+))?(?: ?(?<suffix>${currency}))?$`,
+  'u',
+);
+
+/**
+ * Splits money text such as `-$1,234.50` or `12.34 EUR` into its sign and digits, with at most one currency sign or
+ * code and `,` only between groups of three. The digits are kept as text, so nothing goes through floating point.
+ */
+function moneyParts(text: string): { sign: 1 | -1; whole: string; fraction: string } | undefined {
+  const parts = moneyText.exec(text)?.groups;
+  if (!parts || (parts.prefix && parts.suffix) || (parts.before && parts.after)) return undefined;
+  return { sign: parts.before || parts.after ? -1 : 1, whole: (parts.whole ?? '').replaceAll(',', ''), fraction: parts.fraction ?? '' };
+}
 
 const isoDateTime =
   /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})T(?<hour>\d{2}):(?<minute>\d{2})(?::(?<second>\d{2})(?:\.(?<fraction>\d+))?)?(?:Z|(?<sign>[+-])(?<offsetHour>\d{2}):(?<offsetMinute>\d{2}))$/;
