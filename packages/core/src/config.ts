@@ -118,6 +118,46 @@ const upstream = (forwarded: readonly string[]) => object({
 
 const path = refine(string(), { pattern: '^/' }, (text) => (text.startsWith('/') ? { value: text } : { message: 'must start with "/"' }));
 
+const parameterName = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const parameterHint = 'use letters, digits and _, starting with a letter or _';
+
+/** Why a route's path can't be matched, or undefined when it can. */
+function routePathProblem(text: string): Omit<Problem, 'path'> | undefined {
+  if (/[?#]/.test(text)) return { message: "can't hold ? or #", hint: 'templates read the query through ${request.query.name}' };
+  if (text === '/__stackpose' || text.startsWith('/__stackpose/')) {
+    return { message: 'is kept for stackpose', hint: 'stackpose answers paths under /__stackpose itself' };
+  }
+  if (text === '/') return undefined;
+  const segments = text.slice(1).split('/');
+  if (segments.at(-1) === '' && segments.slice(0, -1).every((segment) => segment !== '')) {
+    return { message: 'can\'t end with "/"', hint: `a request with a trailing / still matches ${text.slice(0, -1)}` };
+  }
+  const seen = new Set<string>();
+  for (const segment of segments) {
+    if (segment === '') return { message: 'has an empty segment' };
+    if (segment === '.' || segment === '..') return { message: 'has a "." or ".." segment' };
+    if (!segment.startsWith(':')) {
+      if (segment.includes(':')) {
+        return { message: `mixes text and a parameter in "${segment}"`, hint: 'a parameter takes a whole segment, as in /users/:id' };
+      }
+      continue;
+    }
+    const name = segment.slice(1);
+    if (name === '') return { message: 'has a parameter with no name', hint: parameterHint };
+    if (!parameterName.test(name)) return { message: `has an invalid parameter "${segment}"`, hint: parameterHint };
+    if (seen.has(name)) return { message: `repeats the parameter "${segment}"` };
+    seen.add(name);
+  }
+  return undefined;
+}
+
+const routePath = refine(path, {}, (text) => routePathProblem(text) ?? { value: text });
+
+/** A path's shape: its parameters' names don't matter when matching. */
+function routeShape(text: string): string {
+  return text.replace(/(^|\/):[^/]*/g, '$1:');
+}
+
 function writes(method: Method): boolean {
   return method !== 'GET' && method !== 'HEAD';
 }
@@ -186,7 +226,7 @@ function step(declaredUpstreams: readonly string[]) {
 function configSchema(declaredUpstreams: readonly string[], forwarded: readonly string[]) {
   const route = object(
     {
-      path: describe(path, 'The path the app calls, such as /users/:id.'),
+      path: describe(routePath, 'The path the app calls, such as /users/:id.'),
       method: withDefault(oneOf(methods), 'GET'),
       steps: describe(
         record(step(declaredUpstreams), {
@@ -217,6 +257,16 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
     upstreams: describe(record(upstream(forwarded), { atLeastOne: 'upstream' }), 'The APIs that steps call, by name.'),
     routes: describe(list(route, 'route'), 'The paths the app calls.'),
     forwardHeaders: optional(describe(list(forwardHeader, 'header'), 'Request headers that ${request.headers.name} may read. Others read nothing.')),
+  }, {
+    check(read, at, problems) {
+      const first = new Map<string, number>();
+      read.routes.forEach((route, index) => {
+        const key = `${route.method} ${routeShape(route.path)}`;
+        const earlier = first.get(key);
+        if (earlier === undefined) first.set(key, index);
+        else problems.push({ path: [...at, 'routes', index, 'path'], message: `matches the same requests as routes[${earlier}]`, hint: 'give one a different method or path' });
+      });
+    },
   });
 }
 

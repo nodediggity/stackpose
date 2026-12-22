@@ -99,3 +99,51 @@ test("a route's timeout, its budget, is a duration and is left out when not writ
     { path: at('timeout'), message: 'must be a duration of at least 1ms', hint: 'try "800ms" or "2s"' },
   ]);
 });
+
+test('a route path is literal segments and :parameters', () => {
+  for (const path of ['/', '/home', '/users/:id', '/users/:user_id/posts/:post2', '/feed.json', '/a-b/c_d/~e']) {
+    assert.equal(acceptedRoute({ path, respond: 1 }).path, path);
+  }
+});
+
+test('a route path with an empty, dot or trailing segment is a problem', () => {
+  const problem = (path: string) => problemsOf(withRoute({ path }));
+  assert.deepEqual(problem('/a//b'), [{ path: at('path'), message: 'has an empty segment' }]);
+  assert.deepEqual(problem('/a/'), [{ path: at('path'), message: 'can\'t end with "/"', hint: 'a request with a trailing / still matches /a' }]);
+  assert.deepEqual(problem('/a/../b'), [{ path: at('path'), message: 'has a "." or ".." segment' }]);
+  assert.deepEqual(problem('/./a'), [{ path: at('path'), message: 'has a "." or ".." segment' }]);
+  assert.deepEqual(problem('/a?b=1'), [{ path: at('path'), message: "can't hold ? or #", hint: 'templates read the query through ${request.query.name}' }]);
+  assert.deepEqual(problem('/a#b'), [{ path: at('path'), message: "can't hold ? or #", hint: 'templates read the query through ${request.query.name}' }]);
+});
+
+test('a route parameter is a whole segment with a valid, unrepeated name', () => {
+  const problem = (path: string) => problemsOf(withRoute({ path }));
+  const hint = 'use letters, digits and _, starting with a letter or _';
+  assert.deepEqual(problem('/users/:'), [{ path: at('path'), message: 'has a parameter with no name', hint }]);
+  assert.deepEqual(problem('/users/:1d'), [{ path: at('path'), message: 'has an invalid parameter ":1d"', hint }]);
+  assert.deepEqual(problem('/users/:id-x'), [{ path: at('path'), message: 'has an invalid parameter ":id-x"', hint }]);
+  assert.deepEqual(problem('/users-:id'), [
+    { path: at('path'), message: 'mixes text and a parameter in "users-:id"', hint: 'a parameter takes a whole segment, as in /users/:id' },
+  ]);
+  assert.deepEqual(problem('/a/:id/b/:id'), [{ path: at('path'), message: 'repeats the parameter ":id"' }]);
+});
+
+test('paths under /__stackpose are kept for stackpose', () => {
+  for (const path of ['/__stackpose', '/__stackpose/health', '/__stackpose/x/:id']) {
+    assert.deepEqual(problemsOf(withRoute({ path })), [
+      { path: at('path'), message: 'is kept for stackpose', hint: 'stackpose answers paths under /__stackpose itself' },
+    ]);
+  }
+  assert.equal(acceptedRoute({ path: '/__stackposed', respond: 1 }).path, '/__stackposed');
+});
+
+test('two routes with the same method and the same shape of path are a problem', () => {
+  const config = (...shapes: [string, string?][]) => ({ ...minimal(), routes: shapes.map(([path, method]) => ({ ...route, path, ...(method ? { method } : {}) })) });
+  const routes = (...shapes: [string, string?][]) => problemsOf(config(...shapes));
+  const hint = 'give one a different method or path';
+  assert.deepEqual(routes(['/a/:id'], ['/b'], ['/a/:x']), [
+    { path: ['routes', 2, 'path'], message: 'matches the same requests as routes[0]', hint },
+  ]);
+  assert.deepEqual(routes(['/a'], ['/a', 'GET']), [{ path: ['routes', 1, 'path'], message: 'matches the same requests as routes[0]', hint }]);
+  assert.equal(validateConfig(config(['/a/:id'], ['/a/:id', 'POST'], ['/a/me'], ['/a/:id/b'], ['/a', 'HEAD'], ['/a'])).ok, true);
+});
