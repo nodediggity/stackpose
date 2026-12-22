@@ -1,5 +1,6 @@
 import type { Problem } from './problems.ts';
-import { closest } from './suggest.ts';
+import { checkRouteTemplates } from './references.ts';
+import { closest, listed } from './suggest.ts';
 import {
   describe,
   duration,
@@ -102,10 +103,6 @@ function writes(method: Method): boolean {
   return method !== 'GET' && method !== 'HEAD';
 }
 
-function listed(names: readonly string[]): string {
-  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-}
-
 const stepName = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const reservedStepNames = new Set(['request', 'env']);
 
@@ -188,6 +185,7 @@ function configSchema(declaredUpstreams: readonly string[]) {
         if (writing.length > 1) {
           problems.push({ path: [...at, 'steps'], message: 'can have only one step that writes', hint: `${listed(writing)} use POST, PUT, PATCH or DELETE` });
         }
+        checkRouteTemplates(read, at, problems);
       },
     },
   );
