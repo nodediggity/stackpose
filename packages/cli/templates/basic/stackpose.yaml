@@ -1,13 +1,12 @@
 # yaml-language-server: $schema=./node_modules/@stackpose/core/schema/stackpose.schema.json
 version: 1
 
-# To pass the app's token through, list the header here and send it with
-# headers: { authorization: "${request.headers.authorization}" } on an upstream or step.
-# forwardHeaders: [authorization]
-
 upstreams:
-  # Swap this for your own API. Use "${env.NAME}" for a secret set with
-  # `npx wrangler secret put NAME`; it's never logged or returned.
+  # Swap this for your own API. To sign in to it, add auth:
+  #   auth: { type: forward, header: authorization }   # pass the app's token on
+  #   auth: { type: bearer, token: { secret: API_TOKEN } }
+  #   auth: { type: api-key, in: header, name: x-api-key, value: { secret: API_KEY } }
+  # Set a secret with `npx wrangler secret put API_TOKEN`; it's never logged or returned.
   placeholder:
     baseUrl: https://jsonplaceholder.typicode.com
     timeout: 3s
