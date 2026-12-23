@@ -69,7 +69,7 @@ test("respond can't hold values JSON can't", () => {
 
 test('an unknown key in a route is a problem', () => {
   assert.deepEqual(problemsOf(withRoute({ response: {} })), [
-    { path: at('response'), message: 'is not a known key', hint: 'expected one of path, method, steps, respond, versions, timeout, cache' },
+    { path: at('response'), message: 'is not a known key', hint: 'expected one of path, method, steps, respond, example, versions, timeout, cache' },
   ]);
 });
 

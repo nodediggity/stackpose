@@ -1,5 +1,6 @@
 import type { Path, Problem } from './problems.ts';
 import { loops } from './plan.ts';
+import { checkExample } from './openapi.ts';
 import { checkRouteTemplates, checkUpstreamTemplates, requestHeadersRead } from './references.ts';
 import { coveredBy, inRange, isEmptyRange, parseAppVersion, parseRange, type Range } from './semver.ts';
 import { closest, listed } from './suggest.ts';
@@ -90,6 +91,8 @@ export type Step = {
 export type RouteSteps = {
   readonly steps: { readonly [name: string]: Step };
   readonly respond: Json;
+  /** An answer this gives, which fills in the types `respond` can't know in the OpenAPI document. */
+  readonly example?: Json;
 };
 
 /** One way a route answers, for the app versions its range matches. */
@@ -489,16 +492,19 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
     'The upstream calls, by name. A step runs after the steps its ${...} references name.',
   );
   const respond = describe(json(), 'The response, with $path references to the steps\' results.');
+  const example = describe(json(), 'An answer this gives, which fills in the types respond can\'t know in the OpenAPI document.');
   const version = object({
     range: describe(range, 'The app versions this answers, in npm\'s syntax, such as ">=4.2.0" or "4.x || 5.x".'),
     steps,
     respond,
+    example: optional(example),
   });
   const fields = object({
     path: describe(routePath, 'The path the app calls, such as /users/:id.'),
     method: withDefault(oneOf(methods), 'GET'),
     steps: optional(steps),
     respond: optional(respond),
+    example: optional(example),
     versions: optional(describe(list(version, 'version'), 'Ways to answer, by app version: the first whose range matches answers.')),
     timeout: optional(describe(duration(), 'How long the whole request may take, 10s unless set.')),
     cache: optional(describe(routeCache, 'Keeps a full answer for ttl, split by the vary headers. GET routes only.')),
@@ -510,7 +516,7 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
       // A property whose schema is false can't be there.
       oneOf: [
         { required: [...bodyKeys], properties: { steps: true, respond: true, versions: false } },
-        { required: ['versions'], properties: { versions: true, steps: false, respond: false } },
+        { required: ['versions'], properties: { versions: true, steps: false, respond: false, example: false } },
       ],
     },
     read(value, at, problems) {
@@ -523,6 +529,9 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
           } else if (!Object.hasOwn(value, 'versions') && !Object.hasOwn(value, key)) {
             problems.push({ path: [...at, key], message: 'is required' });
           }
+        }
+        if (Object.hasOwn(value, 'versions') && Object.hasOwn(value, 'example')) {
+          problems.push({ path: [...at, 'example'], message: "can't be used with versions", hint: 'put example in each version' });
         }
       }
       if (read === undefined || problems.length > before) return undefined;
@@ -549,6 +558,7 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
         problems.push({ path: [...where, 'steps'], message: 'can have only one step that writes', hint: `${listed(writing)} use POST, PUT, PATCH or DELETE` });
       }
       checkNoSecrets(set.steps.respond, [...where, 'respond'], problems);
+      checkExample(set.steps, [...where, 'example'], problems);
       const shaped = set.steps.respond;
       if (typeof shaped === 'object' && shaped !== null && Object.hasOwn(shaped, '_errors')) {
         problems.push({ path: [...where, 'respond', '_errors'], message: 'is kept for stackpose', hint: 'a partial response lists its failed steps in _errors' });

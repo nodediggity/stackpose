@@ -28,12 +28,13 @@ const full = {
       },
       respond: { name: '$user.name', recs: { $map: '$recs.items', to: { id: '$.id' } } },
       cache: { ttl: '30s', vary: ['accept-language', 'authorization'] },
+      example: { name: 'Ada', recs: [{ id: 7 }] },
     },
     {
       path: '/home',
       timeout: '3s',
       versions: [
-        { range: '>=4.2.0 || ^5', steps: { me: { upstream: 'me', path: '/v3/me' } }, respond: '$me' },
+        { range: '>=4.2.0 || ^5', steps: { me: { upstream: 'me', path: '/v3/me' } }, respond: '$me', example: { id: 1 } },
         { range: '<4.2.0', steps: { me: { upstream: 'me', path: '/v2/me' } }, respond: '$me' },
       ],
     },
@@ -51,6 +52,7 @@ const structuralMistakes: Record<string, unknown> = {
   'a list at the root': [full],
   'version as a string': changed((c) => (c.version = '1')),
   'an unknown top-level key': changed((c) => (c.cache = true)),
+  'an example on a route with versions': changed((c) => (c.routes[1].example = { id: 1 })),
   'no upstreams': changed((c) => (c.upstreams = {})),
   'an upstream without a baseUrl': changed((c) => delete c.upstreams.api.baseUrl),
   'a baseUrl that is a number': changed((c) => (c.upstreams.api.baseUrl = 42)),
