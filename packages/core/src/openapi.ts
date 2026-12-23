@@ -1,6 +1,6 @@
 import type { Config, Route, RouteSteps } from './config.ts';
-import { failureStatus } from './handler.ts';
 import type { Path, Problem } from './problems.ts';
+import { failureStatus } from './response.ts';
 import { isMap, type Json, type JsonSchema } from './schema.ts';
 import { inRange, parseAppVersion, parseRange, type Version } from './semver.ts';
 import { functionIn } from './shape.ts';

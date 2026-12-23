@@ -3,7 +3,7 @@ import type { Config, Route } from './config.ts';
 import { readRequest } from './incoming.ts';
 import { routeTable } from './routes.ts';
 import { tokenCache } from './token.ts';
-import type { RouteErrorCode, StepErrorCode } from './response.ts';
+import { failureStatus } from './response.ts';
 import { cancelled, platformClock, runRoute, type Clock, type Fetch, type RouteFailure, type RunnableRoute, type StepReport } from './run.ts';
 import { inRange, parseAppVersion, parseRange, type Range } from './semver.ts';
 
@@ -61,24 +61,6 @@ export type HandleContext = {
 export type Handle<Context extends HandleContext = HandleContext> = (request: Request, context: Context) => Promise<Response>;
 
 const jsonType = 'application/json; charset=utf-8';
-
-/**
- * The status the app gets for each failure. An upstream that failed gives 502, and running out
- * of time gives 504. 499 is for metrics only: the caller has gone, so no app sees it.
- */
-export const failureStatus: { readonly [code in StepErrorCode | RouteErrorCode]: number } = {
-  upstream_status: 502,
-  upstream_unreachable: 502,
-  upstream_invalid_response: 502,
-  upstream_too_large: 502,
-  upstream_auth_failed: 502,
-  missing_value: 502,
-  invalid_value: 502,
-  empty_response: 502,
-  upstream_timeout: 504,
-  budget_exceeded: 504,
-  cancelled: 499,
-};
 
 /** An error body: the code, the core's own message, and the step and upstream status when known. */
 function errorResponse(
