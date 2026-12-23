@@ -6,7 +6,7 @@
 
 Describe a screen in `stackpose.yaml`: the upstream calls it needs and the shape it wants back. stackpose turns that into a Cloudflare Worker in your own account. One call from your app fans out to your APIs in parallel, joins the results and returns only the fields the screen renders. It's for mobile and web teams with little or no backend capacity, and for screens that stitch several REST calls together.
 
-**Status:** being built, and not usable yet. Nothing is published to npm. The packages in this repository are empty for now.
+**Status:** being built, and not usable yet. Nothing is published to npm. The core and the Cloudflare adapter work; the command line is still empty.
 
 ## Getting Started
 
