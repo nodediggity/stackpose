@@ -248,8 +248,8 @@ export function refine<T>(
   };
 }
 
-const durationUnits = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 } as const;
-const durationText = /^(\d+)(?:\.(\d+))?(ms|s|m|h)$/;
+const durationUnits = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
+const durationText = /^(\d+)(?:\.(\d+))?(ms|s|m|h|d)$/;
 
 /** A positive whole number of milliseconds, written as a number of milliseconds or as text such as "1.5s". */
 export function duration(): Schema<number> {
@@ -257,7 +257,7 @@ export function duration(): Schema<number> {
     json: {
       anyOf: [
         { type: 'integer', minimum: 1, description: 'Milliseconds.' },
-        { type: 'string', pattern: durationText.source, description: 'Such as "800ms", "2s", "1.5s", "1m" or "1h".' },
+        { type: 'string', pattern: durationText.source, description: 'Such as "800ms", "2s", "1.5s", "1m", "1h" or "1d".' },
       ],
     },
     read(value, path, problems) {

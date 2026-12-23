@@ -49,6 +49,25 @@ export function checkRouteTemplates(route: Checked, forwarded: readonly string[]
   checkRespond(route.respond, [...at, 'respond'], route, false, problems);
 }
 
+/** The request headers that `${request.headers.*}` reads in these values, at any depth, in lower case. */
+export function requestHeadersRead(values: readonly unknown[]): string[] {
+  const found: string[] = [];
+  const visit = (value: unknown): void => {
+    if (typeof value === 'string') {
+      const parsed = parseTemplate(value);
+      if (!parsed.ok) return;
+      for (const part of parsed.template) {
+        if (typeof part === 'string' || part.root !== 'request' || part.path[0] !== 'headers') continue;
+        const name = part.path[1];
+        if (typeof name === 'string') found.push(name.toLowerCase());
+      }
+    } else if (Array.isArray(value)) value.forEach(visit);
+    else if (typeof value === 'object' && value !== null) Object.values(value).forEach(visit);
+  };
+  values.forEach(visit);
+  return found;
+}
+
 function textSteps(route: Checked): string[] {
   return Object.entries(route.steps).flatMap(([name, step]) => (step.parse === 'text' ? [name] : []));
 }

@@ -261,8 +261,8 @@
               },
               {
                 "type": "string",
-                "pattern": "^(\\d+)(?:\\.(\\d+))?(ms|s|m|h)$",
-                "description": "Such as \"800ms\", \"2s\", \"1.5s\", \"1m\" or \"1h\"."
+                "pattern": "^(\\d+)(?:\\.(\\d+))?(ms|s|m|h|d)$",
+                "description": "Such as \"800ms\", \"2s\", \"1.5s\", \"1m\", \"1h\" or \"1d\"."
               }
             ]
           }
@@ -410,8 +410,8 @@
                     },
                     {
                       "type": "string",
-                      "pattern": "^(\\d+)(?:\\.(\\d+))?(ms|s|m|h)$",
-                      "description": "Such as \"800ms\", \"2s\", \"1.5s\", \"1m\" or \"1h\"."
+                      "pattern": "^(\\d+)(?:\\.(\\d+))?(ms|s|m|h|d)$",
+                      "description": "Such as \"800ms\", \"2s\", \"1.5s\", \"1m\", \"1h\" or \"1d\"."
                     }
                   ]
                 },
@@ -579,8 +579,8 @@
                           },
                           {
                             "type": "string",
-                            "pattern": "^(\\d+)(?:\\.(\\d+))?(ms|s|m|h)$",
-                            "description": "Such as \"800ms\", \"2s\", \"1.5s\", \"1m\" or \"1h\"."
+                            "pattern": "^(\\d+)(?:\\.(\\d+))?(ms|s|m|h|d)$",
+                            "description": "Such as \"800ms\", \"2s\", \"1.5s\", \"1m\", \"1h\" or \"1d\"."
                           }
                         ]
                       },
@@ -644,10 +644,57 @@
               },
               {
                 "type": "string",
-                "pattern": "^(\\d+)(?:\\.(\\d+))?(ms|s|m|h)$",
-                "description": "Such as \"800ms\", \"2s\", \"1.5s\", \"1m\" or \"1h\"."
+                "pattern": "^(\\d+)(?:\\.(\\d+))?(ms|s|m|h|d)$",
+                "description": "Such as \"800ms\", \"2s\", \"1.5s\", \"1m\", \"1h\" or \"1d\"."
               }
             ]
+          },
+          "cache": {
+            "description": "Keeps a full answer for ttl, split by the vary headers. GET routes only.",
+            "type": "object",
+            "properties": {
+              "ttl": {
+                "description": "How long an answer is kept, from 1s to 1d.",
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Milliseconds."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(\\d+)(?:\\.(\\d+))?(ms|s|m|h|d)$",
+                    "description": "Such as \"800ms\", \"2s\", \"1.5s\", \"1m\", \"1h\" or \"1d\"."
+                  }
+                ]
+              },
+              "vary": {
+                "description": "Request headers whose values split what is kept, such as accept-language.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+                  "not": {
+                    "enum": [
+                      "connection",
+                      "keep-alive",
+                      "te",
+                      "trailer",
+                      "transfer-encoding",
+                      "upgrade",
+                      "proxy-authorization",
+                      "proxy-authenticate",
+                      "host"
+                    ]
+                  }
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "ttl"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
