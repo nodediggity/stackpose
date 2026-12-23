@@ -40,6 +40,7 @@ routes:
           userId: "${request.params.id}"
           _limit: 3
         onError: omit            # a failing posts call shouldn't blank the whole screen
+                                 # (add parse: text to a step whose answer isn't JSON)
 
       albums:
         upstream: placeholder
