@@ -126,6 +126,8 @@ function serverTiming(steps: readonly StepReport[], totalMs: number): string {
 export function createHandler<Context extends HandleContext = HandleContext>(config: Config, options: HandlerOptions<Context>): Handle<Context> {
   const routes = routeTable(config.routes);
   const forwarded = config.forwardHeaders ?? [];
+  // The headers `forward` auth sends on, read for that alone.
+  const authForwarded = [...new Set(Object.values(config.upstreams).flatMap((upstream) => (upstream.auth?.type === 'forward' ? [upstream.auth.header] : [])))];
   const healthPath = options.healthPath === undefined ? '/__stackpose/health' : options.healthPath;
   const clock = options.clock ?? platformClock;
   const log = options.log === undefined ? (line: string) => console.warn(line) : options.log;
@@ -155,7 +157,12 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     const read = await whileWanted(request.signal, readRequest(request, found.params, forwarded, options.limits?.requestBytes));
     if (read === undefined) return fail(failureStatus.cancelled, cancelled, timing([]));
     if (!read.ok) return fail(read.error.code === 'request_too_large' ? 413 : 400, read, timing([]));
-    const run = await runRoute(config, found.route, { request: read.value, env }, { ...options, signal: request.signal, ...(options.limits?.upstreamBytes === undefined ? {} : { upstreamBytes: options.limits.upstreamBytes }) });
+    const credentials: Record<string, string> = {};
+    for (const name of authForwarded) {
+      const value = request.headers.get(name);
+      if (value !== null) credentials[name] = value;
+    }
+    const run = await runRoute(config, found.route, { request: read.value, env, credentials }, { ...options, signal: request.signal, ...(options.limits?.upstreamBytes === undefined ? {} : { upstreamBytes: options.limits.upstreamBytes }) });
     seen.steps = run.steps;
     if (!run.ok && run.failure.step === undefined) seen.routeFailed = true;
     if (!run.ok) return fail(failureStatus[run.failure.error.code], run.failure, timing(run.steps));

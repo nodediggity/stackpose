@@ -18,7 +18,7 @@ export { createHandler, failureStatus, type Handle, type HandleContext, type Han
 export { readRequest, type IncomingRead, type IncomingRequest } from './incoming.ts';
 export { parseTemplate, type Reference, type Template, type TemplateResult } from './template.ts';
 export { renderJson, renderPath, renderText, type Rendered, type Values } from './render.ts';
-export { stepRequest, type StepRequest } from './request.ts';
+export { stepRequest, type Credentials, type StepRequest } from './request.ts';
 export { readResponse, type RouteError, type RouteErrorCode, type StepError, type StepErrorCode, type StepRead } from './response.ts';
 export { defaultRouteTimeout, defaultStepTimeout, platformClock, retryBackoff, runRoute, runSteps, type Clock, type Fetch, type PartialStep, type RouteFailure, type RouteInput, type RouteRun, type RunOptions, type StepFailure, type StepReport, type StepsRun } from './run.ts';
 export { routeTable, type RouteMatch, type RouteTable } from './routes.ts';
