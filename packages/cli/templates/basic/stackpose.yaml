@@ -6,7 +6,11 @@ upstreams:
   #   auth: { type: forward, header: authorization }   # pass the app's token on
   #   auth: { type: bearer, token: { secret: API_TOKEN } }
   #   auth: { type: api-key, in: header, name: x-api-key, value: { secret: API_KEY } }
-  # Set a secret with `npx wrangler secret put API_TOKEN`; it's never logged or returned.
+  #   auth: { type: oauth2-client-credentials, tokenUrl: https://auth.example.com/oauth/token,
+  #           clientId: { secret: CLIENT_ID }, clientSecret: { secret: CLIENT_SECRET } }
+  # Use forward when the API accepts the app's own token, and oauth2-client-credentials
+  # when it only trusts this service. Set a secret with `npx wrangler secret put API_TOKEN`;
+  # it's never logged or returned.
   placeholder:
     baseUrl: https://jsonplaceholder.typicode.com
     timeout: 3s
