@@ -70,7 +70,7 @@ export function createWorker(config: unknown, options: WorkerOptions = {}): Work
 
 /**
  * Workers' `env` holds secrets and variables, which are text, and bindings such as KV, which are objects. Only the text
- * ones reach templates, so `${env.X}` can never render an object: naming one is `missing_value`, like an unset secret.
+ * ones reach templates, so `${env.X}` can never render an object: to a template one is missing, like an unset secret.
  */
 function textBindings(env: WorkerEnv): { readonly [name: string]: string } {
   const text: { [name: string]: string } = Object.create(null);
