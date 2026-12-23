@@ -1,0 +1,40 @@
+import type { Config } from './config.ts';
+
+/** What a cache key is made from. */
+export type CacheKeyInput = {
+  /** The config's hash, so a changed config never reads what an older one kept. */
+  readonly config: string;
+  /** The route that matched, as its method and path pattern, such as `GET /users/:id`. */
+  readonly route: string;
+  /** The request's URL. Its path and query count; its host doesn't. */
+  readonly url: URL;
+  /** The request's headers. Only those in `vary` are read. */
+  readonly headers: Headers;
+  /** The header names, in lower case, whose values split the cache. */
+  readonly vary: readonly string[];
+  /** For a versioned route, the range that answered. */
+  readonly range?: string;
+};
+
+/**
+ * The URL a route's answer is kept under. Every piece goes into one SHA-256 hash, so the key never holds the
+ * request's path, query or headers, and a token in a `vary` header never sits in the cache. The query is sorted
+ * by name, so its order never splits the cache, and a missing header differs from an empty one.
+ */
+export async function cacheKey(input: CacheKeyInput): Promise<string> {
+  // Sorted by name only: the sort is stable, and only the first value of a repeated name is read, so their order counts.
+  const query = [...input.url.searchParams].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const varied = input.vary.map((name) => [name, input.headers.get(name)]);
+  const pieces = [input.config, input.route, input.url.pathname, query, input.range ?? null, varied];
+  return `https://cache.stackpose.invalid/${await sha256(JSON.stringify(pieces))}`;
+}
+
+/** A hash of the whole config, computed once per handler. */
+export function configHash(config: Config): Promise<string> {
+  return sha256(JSON.stringify(config));
+}
+
+async function sha256(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
