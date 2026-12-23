@@ -45,7 +45,7 @@ To keep the OpenAPI document with the run, for a client repository to fetch, giv
 
 ## What it runs
 
-In `working-directory`: it sets up Node with npm's cache, then runs `npm ci`, `stackpose validate`, `stackpose build` and `wrangler deploy --dry-run`. Commit the project's `package-lock.json`, since `npm ci` needs it.
+In `working-directory`: it sets up Node with npm's cache, then runs `npm ci`, `stackpose validate`, `stackpose build` and `wrangler deploy --dry-run`. Commit the project's `package-lock.json`, since `npm ci` needs it, and keep the project inside the repository: npm's cache is keyed on that lockfile, and `setup-node` only reads files in the repository.
 
 ## Running it safely
 

@@ -78,6 +78,8 @@ test('our CI runs the Action from the checkout, on a valid project and on one wi
   assert.equal(good!['continue-on-error'], undefined);
   assert.equal(good!.with.openapi, 'openapi.json');
   assert.equal(broken!['continue-on-error'], true);
+  // setup-node only caches from a lockfile inside the repository, as a real project's is.
+  for (const run of uses) assert.match(run.with['working-directory'], /^[\w-]+(\/[\w-]+)*$/, 'a folder inside the checkout');
   const checks = job.steps.map((step: Record<string, any>) => `${JSON.stringify(step.env ?? {})} ${step.run ?? ''}`).join('\n');
   assert.match(checks, new RegExp(`steps\\.${good!.id}\\.outputs\\.config-json`));
   assert.match(checks, new RegExp(`steps\\.${good!.id}\\.outputs\\.openapi`));
