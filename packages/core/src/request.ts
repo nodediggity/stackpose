@@ -31,7 +31,8 @@ export type Credentials = { readonly [name: string]: string };
 function authValue(auth: Auth | undefined, values: Values, credentials: Credentials):
   | { readonly ok: true; readonly value?: { readonly in: 'header' | 'query'; readonly name: string; readonly text: string } }
   | { readonly ok: false; readonly error: string } {
-  if (auth === undefined || auth.type === 'none') return { ok: true };
+  // oauth2-client-credentials is validated but not sent yet.
+  if (auth === undefined || auth.type === 'none' || auth.type === 'oauth2-client-credentials') return { ok: true };
   if (auth.type === 'forward') {
     const text = Object.hasOwn(credentials, auth.header) ? credentials[auth.header] : undefined;
     return text === undefined ? { ok: true } : { ok: true, value: { in: 'header', name: auth.header, text } };

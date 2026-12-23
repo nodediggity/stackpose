@@ -34,7 +34,17 @@ export type Auth =
   | { readonly type: 'none' }
   | { readonly type: 'forward'; readonly header: string }
   | { readonly type: 'api-key'; readonly in: 'header' | 'query'; readonly name: string; readonly value: Secret }
-  | { readonly type: 'bearer'; readonly token: Secret };
+  | { readonly type: 'bearer'; readonly token: Secret }
+  | {
+      readonly type: 'oauth2-client-credentials';
+      readonly tokenUrl: string;
+      readonly clientId: Secret;
+      readonly clientSecret: Secret;
+      readonly scopes?: readonly string[];
+      readonly audience?: string;
+      /** How the client signs in to the token endpoint: HTTP Basic, or `client_id` and `client_secret` in the form. */
+      readonly clientAuth: 'basic' | 'body';
+    };
 
 export type Upstream = {
   readonly baseUrl: string;
@@ -166,6 +176,24 @@ const baseUrl = refine(string(), { pattern: '^[hH][tT][tT][pP][sS]?://[^?#]*$' }
   return { value: url.href.replace(/\/+$/, '') };
 });
 
+const localHosts = ['localhost', '127.0.0.1', '[::1]'];
+
+const tokenUrl = refine(string(), { pattern: '^[hH][tT][tT][pP][sS]?://[^?#]*$' }, (text) => {
+  if (!URL.canParse(text)) return { message: 'must be a URL', hint: 'such as https://auth.example.com/oauth/token' };
+  const url = new URL(text);
+  const https = { message: 'must use https', hint: 'it carries the client secret; plain http is only for localhost' };
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && localHosts.includes(url.hostname))) return https;
+  if (text.includes('?')) return { message: "can't have a query" };
+  if (text.includes('#')) return { message: "can't have a fragment" };
+  if (url.username !== '' || url.password !== '') return { message: "can't have a username or password", hint: 'use clientId and clientSecret' };
+  return { value: url.href };
+});
+
+const scope = refine(string(), { pattern: '^[!#-\\[\\]-~]+$' }, (text) =>
+  /^[\x21\x23-\x5b\x5d-\x7e]+$/.test(text) ? { value: text } : { message: "can't hold spaces or quotes", hint: 'list each scope on its own' },
+);
+
+const nonEmpty = refine(string(), { minLength: 1 }, (text) => (text === '' ? { message: "can't be empty" } : { value: text }));
 
 const forwardHeader = refine(string(), { pattern: headerName.source, not: { enum: neverForwarded } }, (name) => {
   if (!headerName.test(name)) return { message: 'is not a valid header name' };
@@ -193,9 +221,18 @@ const authShapes = {
     },
   ),
   bearer: object({ type: literal('bearer'), token: describe(secret, 'Sent as authorization: Bearer <token>.') }),
+  'oauth2-client-credentials': object({
+    type: literal('oauth2-client-credentials'),
+    tokenUrl: describe(tokenUrl, 'Where the access token is asked for: https, or http on localhost.'),
+    clientId: describe(secret, 'The client ID.'),
+    clientSecret: describe(secret, 'The client secret.'),
+    scopes: optional(describe(list(scope, 'scope'), 'The scopes to ask for.')),
+    audience: optional(describe(nonEmpty, 'The API the token is for, for providers that need one.')),
+    clientAuth: withDefault(describe(oneOf(['basic', 'body'] as const), 'How the client signs in: HTTP Basic, or in the form.'), 'basic'),
+  }),
 };
 
-const authTypes = ['none', 'forward', 'api-key', 'bearer'] as const;
+const authTypes = ['none', 'forward', 'api-key', 'bearer', 'oauth2-client-credentials'] as const;
 
 const auth: Schema<Auth> = {
   json: { oneOf: Object.values(authShapes).map((shape) => shape.json) },
@@ -216,14 +253,14 @@ const auth: Schema<Auth> = {
 /** The header an upstream's auth sends, in lower case, if it sends one. */
 export function authHeader(auth: Auth | undefined): string | undefined {
   if (auth?.type === 'forward') return auth.header;
-  if (auth?.type === 'bearer') return 'authorization';
+  if (auth?.type === 'bearer' || auth?.type === 'oauth2-client-credentials') return 'authorization';
   if (auth?.type === 'api-key' && auth.in === 'header') return auth.name.toLowerCase();
   return undefined;
 }
 
 const upstream = (forwarded: readonly string[]) => object({
   baseUrl: describe(baseUrl, 'The URL each step\'s path is added to, with http or https and no query.'),
-  auth: optional(describe(auth, 'How stackpose signs in to this upstream: none, forward, api-key or bearer.')),
+  auth: optional(describe(auth, 'How stackpose signs in to this upstream: none, forward, api-key, bearer or oauth2-client-credentials.')),
   headers: optional(headers),
   timeout: optional(describe(duration(), 'How long each attempt may take, unless a step says otherwise.')),
 }, {
