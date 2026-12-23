@@ -14,9 +14,10 @@ const base: KeyInput = {
 
 const key = (changes: Partial<KeyInput> = {}) => cacheKey({ ...base, ...changes });
 
-test('a key is a URL that never holds the request, its headers or their values', async () => {
+test("a key is a URL on the request's own host that never holds its path, query, headers or their values", async () => {
   const made = await key();
-  assert.match(made, /^https:\/\/cache\.stackpose\.invalid\/[0-9a-f]{64}$/);
+  // The Worker's own hostname, which its zone's cache serves.
+  assert.match(made, /^https:\/\/bff\.example\.com\/__stackpose\/cache\/[0-9a-f]{64}$/);
   for (const part of ['users', 'alice', 'Bearer', 'authorization', 'b=2']) assert.equal(made.includes(part), false, part);
   assert.equal(await key(), made);
 });
@@ -25,7 +26,7 @@ test('the query is sorted by name, so its order never splits the cache, but repe
   assert.equal(await key({ url: new URL('https://bff.example.com/users/7?a=1&b=2') }), await key());
   assert.notEqual(await key({ url: new URL('https://bff.example.com/users/7?a=1&b=3') }), await key());
   assert.notEqual(await key({ url: new URL('https://bff.example.com/users/7?a=1&a=2&b=2') }), await key());
-  assert.equal(await key({ url: new URL('https://other.example.com/users/7?a=1&b=2') }), await key());
+  assert.equal((await key({ url: new URL('http://bff.example.com/users/7?a=1&b=2') })).split('/').pop(), (await key()).split('/').pop());
   // Only the first value of a repeated name is read, so a=1&a=2 and a=2&a=1 answer differently.
   assert.notEqual(await key({ url: new URL('https://x/p?a=1&a=2') }), await key({ url: new URL('https://x/p?a=2&a=1') }));
   assert.equal(await key({ url: new URL('https://x/p?b=0&a=1&a=2') }), await key({ url: new URL('https://x/p?a=1&b=0&a=2') }));

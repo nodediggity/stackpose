@@ -110,7 +110,7 @@ routes:
     respond: { name: $product.name }
 ```
 
-What's kept is split by the route, the request's path and query (in any order), the version range that answered, each `vary` header's value, and the config, so a deploy with a changed config starts afresh. The key is one hash, so no token or path sits in the cache. Only a full answer is kept: errors and partial answers never are. The app can't skip the cache, and the answer to the app still says `cache-control: no-store`.
+What's kept is split by the hostname, the route, the request's path and query (in any order), the version range that answered, each `vary` header's value, and the config, so a deploy with a changed config starts afresh. The key is one hash, so no token or path sits in the cache. Only a full answer is kept: errors and partial answers never are. The app can't skip the cache, and the answer to the app still says `cache-control: no-store`.
 
 Every answer to a cached route carries `x-stackpose-cache: hit` or `miss`. A hit runs no steps, its `Server-Timing` is `cache;desc=hit`, and metrics say `cache: "hit"`.
 
