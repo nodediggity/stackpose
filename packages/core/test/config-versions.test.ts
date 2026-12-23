@@ -25,8 +25,8 @@ test('a route with versions is read as written, each version with its method def
     method: 'GET',
     timeout: 2000,
     versions: [
-      { range: '>=4.2.0', steps: { user: { upstream: 'api', path: '/v3/me', method: 'GET', onError: 'fail', retry: { attempts: 0 } } }, respond: { name: '$user.displayName' } },
-      { range: '<4.2.0', steps: { user: { upstream: 'api', path: '/v2/me', method: 'GET', onError: 'fail', retry: { attempts: 0 } } }, respond: { name: '$user.name' } },
+      { range: '>=4.2.0', steps: { user: { upstream: 'api', path: '/v3/me', method: 'GET', parse: 'json', onError: 'fail', retry: { attempts: 0 } } }, respond: { name: '$user.displayName' } },
+      { range: '<4.2.0', steps: { user: { upstream: 'api', path: '/v2/me', method: 'GET', parse: 'json', onError: 'fail', retry: { attempts: 0 } } }, respond: { name: '$user.name' } },
     ],
   });
 });

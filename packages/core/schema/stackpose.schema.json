@@ -379,6 +379,14 @@
                 "body": {
                   "description": "Sent as JSON. Not allowed with GET or HEAD."
                 },
+                "parse": {
+                  "description": "How the answer is read: json (whatever its content type) or text.",
+                  "enum": [
+                    "json",
+                    "text"
+                  ],
+                  "default": "json"
+                },
                 "onError": {
                   "description": "What happens when the step fails: fail the route, omit the step, use default, or give null and report it as partial.",
                   "enum": [
@@ -539,6 +547,14 @@
                       },
                       "body": {
                         "description": "Sent as JSON. Not allowed with GET or HEAD."
+                      },
+                      "parse": {
+                        "description": "How the answer is read: json (whatever its content type) or text.",
+                        "enum": [
+                          "json",
+                          "text"
+                        ],
+                        "default": "json"
                       },
                       "onError": {
                         "description": "What happens when the step fails: fail the route, omit the step, use default, or give null and report it as partial.",

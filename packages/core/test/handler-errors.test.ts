@@ -49,7 +49,7 @@ test('an unreachable upstream, an invalid answer and a missing value give 502', 
   responding = invalid.handle(post(), { env });
   await settle();
   invalid.upstream.call('/me').reply(new Response('<html>oops', { headers: { 'content-type': 'application/json' } }));
-  await expectError(await responding, 502, { code: 'upstream_invalid_response', message: 'the upstream sent invalid JSON', step: 'user', status: 200 });
+  await expectError(await responding, 502, { code: 'upstream_invalid_response', message: "the upstream didn't send JSON", step: 'user', status: 200 });
 
   const missing = handler({ user: { upstream: 'api', path: '/me' }, feed: { upstream: 'api', path: '/feed/${user.id}' } });
   responding = missing.handle(post(), { env });

@@ -1,4 +1,4 @@
-import type { Config, RouteSteps, Step } from './config.ts';
+import type { Config, ParseMode, RouteSteps, Step } from './config.ts';
 
 /** What a run needs from a route: its steps and response, and its budget. A route's version has the route's budget. */
 export type RunnableRoute = RouteSteps & { readonly timeout?: number };
@@ -252,7 +252,7 @@ async function call(
   const timeout = step.timeout ?? upstream?.timeout ?? defaultStepTimeout;
   for (let retry = 0; ; retry += 1) {
     progress.attempts = retry + 1;
-    const read = await attempt(built.value, timeout, options, clock, signal);
+    const read = await attempt(built.value, step.parse, timeout, options, clock, signal);
     // The upstream refused the token: forget it, so the next request asks for a new one. This one isn't sent again.
     if (token !== undefined && !read.ok && read.error.status === 401) options.tokens.drop(step.upstream, token);
     if (read.ok || retry >= step.retry.attempts || !retryable(read.error)) return read;
@@ -276,7 +276,7 @@ function retryable(error: StepError): boolean {
 }
 
 /** Makes one attempt at a step's call and reads its answer, within `timeout`. */
-async function attempt(request: StepRequest, timeout: number, options: RunOptions, clock: Clock, signal: AbortSignal): Promise<StepRead> {
+async function attempt(request: StepRequest, parse: ParseMode, timeout: number, options: RunOptions, clock: Clock, signal: AbortSignal): Promise<StepRead> {
   const { url, ...init } = request;
   const attempt = new AbortController();
   const stop = () => attempt.abort();
@@ -287,14 +287,14 @@ async function attempt(request: StepRequest, timeout: number, options: RunOption
     return { ok: false, error: { code: 'upstream_timeout', message: `no answer within ${timeout}ms` } };
   });
   try {
-    return await Promise.race([send(url, init, options, attempt.signal), timedOut]);
+    return await Promise.race([send(url, init, parse, options, attempt.signal), timedOut]);
   } finally {
     timer.abort();
     signal.removeEventListener('abort', stop);
   }
 }
 
-async function send(url: string, init: Omit<StepRequest, 'url'>, options: RunOptions, signal: AbortSignal): Promise<StepRead> {
+async function send(url: string, init: Omit<StepRequest, 'url'>, parse: ParseMode, options: RunOptions, signal: AbortSignal): Promise<StepRead> {
   let response: Response;
   try {
     // A redirect could take the call, with its headers, to a host the config never named, so none is followed.
@@ -302,7 +302,7 @@ async function send(url: string, init: Omit<StepRequest, 'url'>, options: RunOpt
   } catch {
     return { ok: false, error: { code: 'upstream_unreachable', message: "the upstream couldn't be reached" } };
   }
-  return readResponse(response, options.upstreamBytes);
+  return readResponse(response, { parse, ...(options.upstreamBytes === undefined ? {} : { maxBytes: options.upstreamBytes }) });
 }
 
 /** Why a route failed: a step, or the route itself, such as a `respond` that shaped to nothing. */

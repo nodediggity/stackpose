@@ -4,15 +4,33 @@ import { readResponse } from '@stackpose/core';
 
 const json = (body: string, status = 200, type = 'application/json') => new Response(body, { status, headers: { 'content-type': type } });
 
-test('JSON is parsed, a 204 or empty body gives no value, and other content gives text', async () => {
+test('parse: json reads the body as JSON whatever its content type, and an empty body gives no value', async () => {
   assert.deepEqual(await readResponse(json('{"id":"u1","tags":[1]}')), { ok: true, value: { id: 'u1', tags: [1] } });
   assert.deepEqual(await readResponse(json('[1,2]', 201, 'application/problem+json; charset=utf-8')), { ok: true, value: [1, 2] });
   assert.deepEqual(await readResponse(json('null', 200, 'Application/JSON')), { ok: true, value: null });
+  assert.deepEqual(await readResponse(json('{"a":1}', 200, 'text/plain')), { ok: true, value: { a: 1 } });
+  assert.deepEqual(await readResponse(new Response('{"a":1}')), { ok: true, value: { a: 1 } });
+  assert.deepEqual(await readResponse(json(' 42 ', 200, 'application/jsonx'), { parse: 'json' }), { ok: true, value: 42 });
   assert.deepEqual(await readResponse(new Response(null, { status: 204 })), { ok: true, value: undefined });
   assert.deepEqual(await readResponse(json('')), { ok: true, value: undefined });
-  assert.deepEqual(await readResponse(json('hello', 200, 'text/plain')), { ok: true, value: 'hello' });
-  assert.deepEqual(await readResponse(new Response('{"a":1}')), { ok: true, value: '{"a":1}' });
-  assert.deepEqual(await readResponse(json('{"a":1}', 200, 'application/jsonx')), { ok: true, value: '{"a":1}' });
+});
+
+test("parse: json fails a body that isn't JSON, never quoting it", async () => {
+  const notJson = { ok: false, error: { code: 'upstream_invalid_response', message: "the upstream didn't send JSON", status: 200 } };
+  assert.deepEqual(await readResponse(json('hello', 200, 'text/plain')), notJson);
+  assert.deepEqual(await readResponse(json('<html>secret-page</html>', 200, 'text/html')), notJson);
+  assert.deepEqual(await readResponse(new Response('{"a":')), notJson);
+});
+
+test('parse: text gives the body as a string whatever its content type, and an empty body as ""', async () => {
+  const text = { parse: 'text' } as const;
+  assert.deepEqual(await readResponse(json('hello', 200, 'text/plain'), text), { ok: true, value: 'hello' });
+  assert.deepEqual(await readResponse(json('<p>hi</p>', 200, 'text/html'), text), { ok: true, value: '<p>hi</p>' });
+  assert.deepEqual(await readResponse(json('{"a":1}'), text), { ok: true, value: '{"a":1}' });
+  assert.deepEqual(await readResponse(json('{"a":', 200), text), { ok: true, value: '{"a":' });
+  assert.deepEqual(await readResponse(json(''), text), { ok: true, value: '' });
+  assert.deepEqual(await readResponse(new Response(null, { status: 204 }), text), { ok: true, value: '' });
+  assert.deepEqual(await readResponse(json('no', 500, 'text/plain'), text), { ok: false, error: { code: 'upstream_status', message: 'the upstream answered 500', status: 500 } });
 });
 
 test('a status outside 2xx fails the step and cancels its body unread', async () => {
@@ -27,10 +45,6 @@ test('a status outside 2xx fails the step and cancels its body unread', async ()
   assert.equal(cancelled, true);
   assert.deepEqual(await readResponse(json('{"error":"nope"}', 404)), { ok: false, error: { code: 'upstream_status', message: 'the upstream answered 404', status: 404 } });
   assert.deepEqual(await readResponse(new Response(null, { status: 304 })), { ok: false, error: { code: 'upstream_status', message: 'the upstream answered 304', status: 304 } });
-});
-
-test('invalid JSON fails the step', async () => {
-  assert.deepEqual(await readResponse(json('{"id":')), { ok: false, error: { code: 'upstream_invalid_response', message: 'the upstream sent invalid JSON', status: 200 } });
 });
 
 test("a body that can't be read fails the step", async () => {

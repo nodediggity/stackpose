@@ -1,3 +1,4 @@
+import type { ParseMode } from './config.ts';
 import { defaultUpstreamBytes, megabytes, readLimited } from './limits.ts';
 
 /** The ways a step can fail. */
@@ -22,12 +23,16 @@ export type RouteError = StepError | { readonly code: RouteErrorCode; readonly m
 
 export type StepRead = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: StepError };
 
+/** How to read an answer: as JSON (the default) or text, and the most bytes it may hold. */
+export type ReadOptions = { readonly parse?: ParseMode; readonly maxBytes?: number };
+
 /**
- * Reads what an upstream answered. A 2xx with a JSON content type is parsed, an empty body gives no value,
- * and other content gives its text. Any other status fails, and its body is cancelled unread. A body
+ * Reads what an upstream answered. Under `parse: json`, a 2xx body is parsed as JSON whatever its
+ * content type, and an empty body gives no value; a body that isn't JSON fails. Under `parse: text`,
+ * the body is the value, as written. Any other status fails, and its body is cancelled unread. A body
  * over `maxBytes` fails without being read whole.
  */
-export async function readResponse(response: Response, maxBytes = defaultUpstreamBytes): Promise<StepRead> {
+export async function readResponse(response: Response, { parse = 'json', maxBytes = defaultUpstreamBytes }: ReadOptions = {}): Promise<StepRead> {
   const { status } = response;
   if (status < 200 || status > 299) {
     await response.body?.cancel().catch(() => {});
@@ -41,12 +46,12 @@ export async function readResponse(response: Response, maxBytes = defaultUpstrea
   } catch {
     return { ok: false, error: { code: 'upstream_invalid_response', message: "the upstream's response couldn't be read", status } };
   }
+  if (parse === 'text') return { ok: true, value: text };
   if (text === '') return { ok: true, value: undefined };
-  if (!isJson(response.headers.get('content-type'))) return { ok: true, value: text };
   try {
     return { ok: true, value: JSON.parse(text) };
   } catch {
-    return { ok: false, error: { code: 'upstream_invalid_response', message: 'the upstream sent invalid JSON', status } };
+    return { ok: false, error: { code: 'upstream_invalid_response', message: "the upstream didn't send JSON", status } };
   }
 }
 

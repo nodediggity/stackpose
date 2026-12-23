@@ -24,6 +24,7 @@ const full = {
         user: { upstream: 'api', path: '/users/${request.params.id}', query: { fields: 'name', limit: 3, fresh: true }, retry: { attempts: 2 } },
         recs: { upstream: 'recs', path: '/for/${user.id}', headers: { 'accept-language': 'en' }, timeout: '1.5s', onError: 'default', default: [] },
         exists: { upstream: 'api', path: '/ping', method: 'HEAD', onError: 'omit' },
+        page: { upstream: 'api', path: '/terms', parse: 'text' },
       },
       respond: { name: '$user.name', recs: { $map: '$recs.items', to: { id: '$.id' } } },
     },
@@ -94,6 +95,7 @@ const structuralMistakes: Record<string, unknown> = {
   "the design's retries": changed((c) => (c.routes[0].steps.user.retries = 2)),
   'a query value that is a list': changed((c) => (c.routes[0].steps.user.query = { ids: [1, 2] })),
   'an unknown onError': changed((c) => (c.routes[0].steps.user.onError = 'ignore')),
+  'an unknown parse': changed((c) => (c.routes[0].steps.user.parse = 'html')),
   'six retry attempts': changed((c) => (c.routes[0].steps.user.retry = { attempts: 6 })),
   'retry as a number': changed((c) => (c.routes[0].steps.user.retry = 2)),
 };
