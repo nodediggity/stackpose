@@ -1,24 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { formatPath, validateConfig, type Config } from '@stackpose/core';
 import { parseArguments } from './arguments.ts';
+import { init } from './init.ts';
+import { exit, type Io } from './io.ts';
+import { version } from './version.ts';
 import { parseYaml, type Position } from './yaml.ts';
 
-/** Where a command reads and writes: the tests pass their own. */
-export type Io = {
-  readonly cwd: string;
-  readonly stdout: (text: string) => void;
-  readonly stderr: (text: string) => void;
-};
-
-/** Exit codes: the config is valid or built; it has problems; the command couldn't run. */
-export const exit = { ok: 0, problems: 1, failed: 2 } as const;
+export { exit, type Io } from './io.ts';
 
 export const help = `stackpose - a config-driven backend for frontends, at the edge
 
 Usage:
+  stackpose init [folder]                 Make a starter project (never overwrites a file)
   stackpose validate [file]               Check a config (default: stackpose.yaml)
   stackpose build [file] [--out <path>]   Check a config and write it as JSON for the Worker
                                           (default: .stackpose/config.json beside the config)
@@ -28,8 +23,6 @@ Usage:
 Exit codes: 0 valid or built, 1 the config has problems, 2 the command couldn't run.
 `;
 
-// From src/ in the tests and dist/ when built, the package file is one folder up.
-const version = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 
 export async function main(args: readonly string[], io: Io): Promise<number> {
   const command = parseArguments(args);
@@ -44,6 +37,7 @@ export async function main(args: readonly string[], io: Io): Promise<number> {
       io.stderr(`✗ ${command.message}\n\n${help}`);
       return exit.failed;
   }
+  if (command.kind === 'init') return init(command.dir, io);
   const checked = await check(command.file, io);
   if (!checked.ok) return checked.code;
   if (command.kind === 'build') return build(command.file, command.out, checked, io);
