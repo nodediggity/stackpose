@@ -2,6 +2,7 @@ import type { Config, Route, Step } from './config.ts';
 import { dependencies } from './plan.ts';
 import { stepRequest, type Credentials, type StepRequest } from './request.ts';
 import { shape } from './shape.ts';
+import { tokenCache, type TokenCache } from './token.ts';
 import type { Values } from './render.ts';
 import { readResponse, type RouteError, type StepError, type StepErrorCode, type StepRead } from './response.ts';
 
@@ -50,6 +51,8 @@ export type RunOptions = {
   readonly signal?: AbortSignal;
   /** The most an upstream's response body may hold, in bytes: 5 MB unless set. */
   readonly upstreamBytes?: number;
+  /** Where access tokens are kept. A handler keeps one for its life; without one, each run asks for its own. */
+  readonly tokens?: TokenCache;
 };
 
 /** Each attempt's limit when neither the step nor its upstream sets one. */
@@ -111,7 +114,8 @@ class Failed extends Error {
 export const cancelled: RouteFailure = { error: { code: 'cancelled', message: 'the request was cancelled' } };
 
 /** Runs a validated route's steps, each as soon as every step it reads has finished. */
-export async function runSteps(config: Config, route: Route, input: RouteInput, options: RunOptions): Promise<StepsRun> {
+export async function runSteps(config: Config, route: Route, input: RouteInput, given: RunOptions): Promise<StepsRun> {
+  const options = withTokens(given);
   const reads = dependencies(route);
   const results = new Map<string, unknown>();
   const partial = new Map<string, PartialStep>();
@@ -226,24 +230,41 @@ async function call(
   step: Step,
   values: Values,
   credentials: Credentials,
-  options: RunOptions,
+  options: RunOptions & { readonly tokens: TokenCache },
   signal: AbortSignal,
   deadline: number,
   progress: { attempts: number },
 ): Promise<StepRead> {
-  const built = stepRequest(config, step, values, credentials);
-  if (!built.ok) return { ok: false, error: built.error };
   const clock = options.clock ?? platformClock;
-  const timeout = step.timeout ?? config.upstreams[step.upstream]?.timeout ?? defaultStepTimeout;
+  const upstream = config.upstreams[step.upstream];
+  const auth = upstream?.auth;
+  let token: string | undefined;
+  if (auth?.type === 'oauth2-client-credentials') {
+    const got = await options.tokens.get(step.upstream, auth, values, { timeout: upstream?.timeout ?? defaultStepTimeout, signal });
+    if (!got.ok) return { ok: false, error: got.error.code === 'missing_value' ? { ...got.error, message: `auth: ${got.error.message}` } : got.error };
+    token = got.value.token;
+  }
+  const built = stepRequest(config, step, values, credentials, token);
+  if (!built.ok) return { ok: false, error: built.error };
+  const timeout = step.timeout ?? upstream?.timeout ?? defaultStepTimeout;
   for (let retry = 0; ; retry += 1) {
     progress.attempts = retry + 1;
     const read = await attempt(built.value, timeout, options, clock, signal);
+    // The upstream refused the token: forget it, so the next request asks for a new one. This one isn't sent again.
+    if (token !== undefined && !read.ok && read.error.status === 401) options.tokens.drop(step.upstream, token);
     if (read.ok || retry >= step.retry.attempts || !retryable(read.error)) return read;
     const pause = (options.random ?? Math.random)() * retryBackoff * 2 ** retry;
     if (clock.now() + pause + timeout > deadline) return read;
     await clock.wait(pause, signal);
     if (signal.aborted) return read;
   }
+}
+
+/** The options with a token cache: the caller's, or one for this run alone. */
+function withTokens(options: RunOptions): RunOptions & { readonly tokens: TokenCache } {
+  if (options.tokens !== undefined) return { ...options, tokens: options.tokens };
+  const maxBytes = options.upstreamBytes === undefined ? {} : { maxBytes: options.upstreamBytes };
+  return { ...options, tokens: tokenCache({ fetch: options.fetch, clock: options.clock ?? platformClock, ...maxBytes }) };
 }
 
 function retryable(error: StepError): boolean {
