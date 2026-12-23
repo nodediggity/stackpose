@@ -59,6 +59,10 @@ export async function main(args: readonly string[], io: Io): Promise<number> {
 async function build(file: string, out: string | undefined, checked: Valid, io: Io): Promise<number> {
   const target = out === undefined ? resolve(io.cwd, dirname(file), '.stackpose', 'config.json') : resolve(io.cwd, out);
   const shown = relative(io.cwd, target);
+  if (target === resolve(io.cwd, file)) {
+    io.stderr(`✗ --out would overwrite ${file}, the config it's built from\n`);
+    return exit.failed;
+  }
   const temporary = join(dirname(target), `.config-${randomUUID()}.tmp`);
   try {
     await mkdir(dirname(target), { recursive: true });

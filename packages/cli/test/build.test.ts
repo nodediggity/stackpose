@@ -94,3 +94,10 @@ test("a folder that can't be made exits 2", async () => {
   assert.match(ran.stderr, /^✗ can't write file\/config\.json \(E[A-Z]+\)\n$/);
   assert.equal(ran.code, 2);
 });
+
+test('--out naming the config itself exits 2 and leaves the config alone', async () => {
+  const ran = await run(['build', 'api/stackpose.yaml', '--out', 'api/../api/stackpose.yaml'], { 'api/stackpose.yaml': small });
+  assert.equal(ran.stderr, "✗ --out would overwrite api/stackpose.yaml, the config it's built from\n");
+  assert.equal(ran.code, 2);
+  assert.equal(await readFile(join(ran.dir, 'api/stackpose.yaml'), 'utf8'), small);
+});
