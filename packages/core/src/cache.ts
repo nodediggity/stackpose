@@ -18,7 +18,7 @@ export type CacheKeyInput = {
   readonly config: string;
   /** The route that matched, as its method and path pattern, such as `GET /users/:id`. */
   readonly route: string;
-  /** The request's URL. Its path and query count; its host doesn't. */
+  /** The request's URL. Its path and query are hashed; its origin is the key's own. */
   readonly url: URL;
   /** The request's headers. Only those in `vary` are read. */
   readonly headers: Headers;
@@ -29,7 +29,8 @@ export type CacheKeyInput = {
 };
 
 /**
- * The URL a route's answer is kept under. Every piece goes into one SHA-256 hash, so the key never holds the
+ * The URL a route's answer is kept under: on the request's own host, which the platform's cache serves, as
+ * `/__stackpose/cache/<hash>`. Every other piece goes into one SHA-256 hash, so the key never holds the
  * request's path, query or headers, and a token in a `vary` header never sits in the cache. The query is sorted
  * by name, so its order never splits the cache, and a missing header differs from an empty one.
  */
@@ -38,7 +39,7 @@ export async function cacheKey(input: CacheKeyInput): Promise<string> {
   const query = [...input.url.searchParams].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const varied = input.vary.map((name) => [name, input.headers.get(name)]);
   const pieces = [input.config, input.route, input.url.pathname, query, input.range ?? null, varied];
-  return `https://cache.stackpose.invalid/${await sha256(JSON.stringify(pieces))}`;
+  return `${input.url.origin}/__stackpose/cache/${await sha256(JSON.stringify(pieces))}`;
 }
 
 /** A hash of the whole config, computed once per handler. */
