@@ -1,4 +1,4 @@
-import { createHandler, formatPath, validateConfig, type Fetch, type HandleContext, type Problem, type RequestMetrics } from '@stackpose/core';
+import { createHandler, formatPath, validateConfig, type Fetch, type HandleContext, type Problem, type RequestMetrics, type ResponseCache } from '@stackpose/core';
 
 export type { RequestMetrics } from '@stackpose/core';
 
@@ -33,6 +33,11 @@ export type WorkerOptions = {
    * runs before the response is returned, so its synchronous part should be quick. An error it throws is caught.
    */
   readonly onMetrics?: (report: RequestMetrics, env: WorkerEnv, ctx: ExecutionContext | undefined) => unknown;
+  /**
+   * Where routes with `cache` keep their answers: `caches.default` unless set, and nowhere when `null`. The Cache API
+   * keeps answers per data centre, and works on a custom domain; it may do nothing on `*.workers.dev`.
+   */
+  readonly cache?: ResponseCache | null;
 };
 
 /** What the core is handed for each request: the text bindings, and the Worker's own `env` and `ctx` for onMetrics. */
@@ -47,6 +52,7 @@ export function createWorker(config: unknown, options: WorkerOptions = {}): Work
   if (!result.ok) throw new Error(['stackpose config is invalid:', ...result.problems.map(describe)].join('\n'));
   checkOptions(options);
   const { onMetrics } = options;
+  const cache = options.cache === undefined ? platformCache() : options.cache;
   const handle = createHandler<WorkerContext>(result.config, {
     // Workers throws "Illegal invocation" when fetch is called as a method of another object, so call it plainly.
     fetch: options.fetch ?? ((url, init) => fetch(url, init)),
@@ -54,6 +60,7 @@ export function createWorker(config: unknown, options: WorkerOptions = {}): Work
     ...(options.log === undefined ? {} : { log: options.log }),
     ...(options.healthPath === undefined ? {} : { healthPath: options.healthPath }),
     ...(options.limits === undefined ? {} : { limits: options.limits }),
+    ...(cache === null ? {} : { cache }),
     ...(onMetrics === undefined ? {} : { onMetrics: (report, { workerEnv, ctx }) => onMetrics(report, workerEnv, ctx) }),
   });
   return {
@@ -66,6 +73,13 @@ export function createWorker(config: unknown, options: WorkerOptions = {}): Work
         ...(ctx === undefined ? {} : { waitUntil: (promise: Promise<unknown>) => ctx.waitUntil(promise) }),
       }),
   };
+}
+
+/** Workers' `caches.default`, or `null` where there is none, such as in Node. Its methods are called on it, never taken off it. */
+function platformCache(): ResponseCache | null {
+  const found = (globalThis as { caches?: { default?: ResponseCache } }).caches?.default;
+  if (found === undefined) return null;
+  return { match: (key) => found.match(key), put: (key, response) => found.put(key, response) };
 }
 
 /**
