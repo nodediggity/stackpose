@@ -16,13 +16,13 @@ type Place = {
 type Found = Omit<Problem, 'path'> | undefined;
 
 export function checkUpstreamTemplates(
-  headers: { readonly [name: string]: string } | undefined,
+  headers: { readonly [name: string]: string | { readonly secret: string } } | undefined,
   forwarded: readonly string[],
   at: Path,
   problems: Problem[],
 ): void {
   for (const [key, value] of Object.entries(headers ?? {})) {
-    checkTemplate(value, [...at, 'headers', key], { env: true, forwarded }, problems);
+    if (typeof value === 'string') checkTemplate(value, [...at, 'headers', key], { env: true, forwarded }, problems);
   }
 }
 
@@ -37,7 +37,7 @@ export function checkRouteTemplates(route: Route, forwarded: readonly string[], 
       if (typeof value === 'string') checkTemplate(value, [...stepAt, 'query', key], outside, problems);
     }
     for (const [key, value] of Object.entries(step.headers ?? {})) {
-      checkTemplate(value, [...stepAt, 'headers', key], inHeaders, problems);
+      if (typeof value === 'string') checkTemplate(value, [...stepAt, 'headers', key], inHeaders, problems);
     }
     if (step.body !== undefined) checkJson(step.body, [...stepAt, 'body'], outside, problems);
   }

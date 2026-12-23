@@ -36,7 +36,7 @@ type ObjectOf<F extends Fields> = Flatten<
 
 export type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
 
-function isMap(value: unknown): value is Record<string, unknown> {
+export function isMap(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 

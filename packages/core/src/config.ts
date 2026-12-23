@@ -1,10 +1,11 @@
-import type { Problem } from './problems.ts';
+import type { Path, Problem } from './problems.ts';
 import { loops } from './plan.ts';
 import { checkRouteTemplates, checkUpstreamTemplates } from './references.ts';
 import { closest, listed } from './suggest.ts';
 import {
   describe,
   duration,
+  isMap,
   integer,
   json,
   list,
@@ -18,15 +19,27 @@ import {
   string,
   withDefault,
   type Equal,
+  type Schema,
   type Expect,
   type Infer,
   type Json,
   type JsonSchema,
 } from './schema.ts';
 
+/** A value from the platform's secrets, by name: never written in the config, never part of a text template. */
+export type Secret = { readonly secret: string };
+
+/** How stackpose signs in to an upstream. */
+export type Auth =
+  | { readonly type: 'none' }
+  | { readonly type: 'forward'; readonly header: string }
+  | { readonly type: 'api-key'; readonly in: 'header' | 'query'; readonly name: string; readonly value: Secret }
+  | { readonly type: 'bearer'; readonly token: Secret };
+
 export type Upstream = {
   readonly baseUrl: string;
-  readonly headers?: { readonly [name: string]: string };
+  readonly auth?: Auth;
+  readonly headers?: { readonly [name: string]: string | Secret };
   /** Milliseconds. */
   readonly timeout?: number;
 };
@@ -44,7 +57,7 @@ export type Step = {
   readonly path: string;
   readonly method: Method;
   readonly query?: { readonly [name: string]: string | number | boolean };
-  readonly headers?: { readonly [name: string]: string };
+  readonly headers?: { readonly [name: string]: string | Secret };
   readonly body?: Json;
   readonly onError: ErrorPolicy;
   /** The step's value when it fails, with `onError: default`. */
@@ -90,12 +103,55 @@ function checkSentHeader(name: string): Omit<Problem, 'path'> | undefined {
   return undefined;
 }
 
+const secretName = /^[A-Z][A-Z0-9_]*$/;
+
+const secretFields = object({
+  secret: describe(
+    refine(string(), { pattern: secretName.source }, (name) =>
+      secretName.test(name) ? { value: name } : { message: 'is not a valid secret name', hint: 'write it in capitals, digits and _, as in ORDERS_TOKEN' },
+    ),
+    "The secret's name, as set with wrangler secret put.",
+  ),
+});
+
+const secret: Schema<Secret> = {
+  json: secretFields.json,
+  read(value, path, problems) {
+    if (isMap(value)) return secretFields.read(value, path, problems);
+    problems.push({ path, message: 'must be { secret: NAME }', hint: 'secrets come from the platform, never from the config' });
+    return undefined;
+  },
+};
+
+/** A map that is only a secret, which JSON values may not hold. */
+function looksLikeSecret(value: unknown): boolean {
+  return isMap(value) && Object.keys(value).length === 1 && typeof value.secret === 'string';
+}
+
+/** Where a JSON value holds a `{ secret }`, which would send or answer it as plain JSON. */
+function checkNoSecrets(value: unknown, at: Path, problems: Problem[]): void {
+  if (looksLikeSecret(value)) {
+    problems.push({ path: at, message: "can't hold a { secret }", hint: 'secrets go only in auth and headers, so they never reach a URL, a body or the app' });
+  } else if (Array.isArray(value)) {
+    value.forEach((item, index) => checkNoSecrets(item, [...at, index], problems));
+  } else if (isMap(value)) {
+    for (const [key, item] of Object.entries(value)) checkNoSecrets(item, [...at, key], problems);
+  }
+}
+
+const text = string({ suggestQuotes: true });
+
+const headerValue: Schema<string | Secret> = {
+  json: { anyOf: [text.json, secretFields.json] },
+  read: (value, path, problems) => (isMap(value) ? secretFields.read(value, path, problems) : text.read(value, path, problems)),
+};
+
 const headers = describe(
-  record(string({ suggestQuotes: true }), {
+  record(headerValue, {
     checkKey: checkSentHeader,
     keysJson: { pattern: headerName.source, not: { enum: neverSent } },
   }),
-  'Headers to send. Values may use ${...} references.',
+  'Headers to send. Values may use ${...} references, or be { secret: NAME }.',
 );
 
 const baseUrl = refine(string(), { pattern: '^[hH][tT][tT][pP][sS]?://[^?#]*$' }, (text) => {
@@ -119,12 +175,63 @@ const forwardHeader = refine(string(), { pattern: headerName.source, not: { enum
   return { value: lower };
 });
 
+const authShapes = {
+  none: object({ type: literal('none') }),
+  forward: object({ type: literal('forward'), header: describe(forwardHeader, "The app's request header to send on, to this upstream only.") }),
+  'api-key': object(
+    {
+      type: literal('api-key'),
+      in: describe(oneOf(['header', 'query'] as const), 'Where the key goes.'),
+      name: describe(string(), 'The header or query name.'),
+      value: describe(secret, 'The key.'),
+    },
+    {
+      check(read, at, problems) {
+        const problem = read.in === 'header' ? checkSentHeader(read.name) : read.name === '' ? { message: "can't be empty" } : undefined;
+        if (problem !== undefined) problems.push({ path: [...at, 'name'], ...problem });
+      },
+    },
+  ),
+  bearer: object({ type: literal('bearer'), token: describe(secret, 'Sent as authorization: Bearer <token>.') }),
+};
+
+const authTypes = ['none', 'forward', 'api-key', 'bearer'] as const;
+
+const auth: Schema<Auth> = {
+  json: { oneOf: Object.values(authShapes).map((shape) => shape.json) },
+  read(value, path, problems) {
+    if (!isMap(value)) {
+      problems.push({ path, message: 'must be a map' });
+      return undefined;
+    }
+    if (!Object.hasOwn(value, 'type')) {
+      problems.push({ path: [...path, 'type'], message: 'is required' });
+      return undefined;
+    }
+    const type = oneOf(authTypes).read(value.type, [...path, 'type'], problems);
+    return type === undefined ? undefined : (authShapes[type].read(value, path, problems) as Auth | undefined);
+  },
+};
+
+/** The header an upstream's auth sends, in lower case, if it sends one. */
+export function authHeader(auth: Auth | undefined): string | undefined {
+  if (auth?.type === 'forward') return auth.header;
+  if (auth?.type === 'bearer') return 'authorization';
+  if (auth?.type === 'api-key' && auth.in === 'header') return auth.name.toLowerCase();
+  return undefined;
+}
+
 const upstream = (forwarded: readonly string[]) => object({
   baseUrl: describe(baseUrl, 'The URL each step\'s path is added to, with http or https and no query.'),
+  auth: optional(describe(auth, 'How stackpose signs in to this upstream: none, forward, api-key or bearer.')),
   headers: optional(headers),
   timeout: optional(describe(duration(), 'How long each attempt may take, unless a step says otherwise.')),
 }, {
   check(read, at, problems) {
+    const sent = authHeader(read.auth);
+    for (const name of Object.keys(read.headers ?? {})) {
+      if (name.toLowerCase() === sent) problems.push({ path: [...at, 'headers', name], message: "is sent by this upstream's auth", hint: 'remove it here, or remove auth' });
+    }
     checkUpstreamTemplates(read.headers, forwarded, at, problems);
   },
 });
@@ -218,6 +325,8 @@ function step(declaredUpstreams: readonly string[]) {
     },
     {
       check(read, at, problems) {
+        if (read.body !== undefined) checkNoSecrets(read.body, [...at, 'body'], problems);
+        if (read.default !== undefined) checkNoSecrets(read.default, [...at, 'default'], problems);
         if (read.body !== undefined && (read.method === 'GET' || read.method === 'HEAD')) {
           problems.push({ path: [...at, 'body'], message: `can't be sent with ${read.method}` });
         }
@@ -265,6 +374,7 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
         if (writing.length > 1) {
           problems.push({ path: [...at, 'steps'], message: 'can have only one step that writes', hint: `${listed(writing)} use POST, PUT, PATCH or DELETE` });
         }
+        checkNoSecrets(read.respond, [...at, 'respond'], problems);
         if (typeof read.respond === 'object' && read.respond !== null && Object.hasOwn(read.respond, '_errors')) {
           problems.push({ path: [...at, 'respond', '_errors'], message: 'is kept for stackpose', hint: 'a partial response lists its failed steps in _errors' });
         }
@@ -288,6 +398,17 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
         const earlier = first.get(key);
         if (earlier === undefined) first.set(key, index);
         else problems.push({ path: [...at, 'routes', index, 'path'], message: `matches the same requests as routes[${earlier}]`, hint: 'give one a different method or path' });
+        for (const [name, step] of Object.entries(route.steps)) {
+          const sent = authHeader(read.upstreams[step.upstream]?.auth);
+          for (const header of Object.keys(step.headers ?? {})) {
+            if (header.toLowerCase() !== sent) continue;
+            problems.push({
+              path: [...at, 'routes', index, 'steps', name, 'headers', header],
+              message: "is sent by the upstream's auth",
+              hint: `remove it here, or remove auth from upstreams.${step.upstream}`,
+            });
+          }
+        }
       });
     },
   });

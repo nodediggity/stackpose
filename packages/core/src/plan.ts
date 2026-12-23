@@ -27,7 +27,7 @@ export function dependencies(route: Route): Dependencies {
 function* readsOf(step: Step): Generator<string> {
   yield* roots(step.path);
   for (const value of Object.values(step.query ?? {})) if (typeof value === 'string') yield* roots(value);
-  for (const value of Object.values(step.headers ?? {})) yield* roots(value);
+  for (const value of Object.values(step.headers ?? {})) if (typeof value === 'string') yield* roots(value);
   if (step.body !== undefined) yield* jsonRoots(step.body);
 }
 

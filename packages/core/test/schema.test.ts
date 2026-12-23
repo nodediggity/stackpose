@@ -10,7 +10,10 @@ const full = {
   forwardHeaders: ['authorization'],
   upstreams: {
     api: { baseUrl: 'https://api.example.com/v2', headers: { authorization: '${request.headers.authorization}' }, timeout: '2s' },
-    recs: { baseUrl: 'http://recs.internal', timeout: 800 },
+    recs: { baseUrl: 'http://recs.internal', timeout: 800, auth: { type: 'bearer', token: { secret: 'RECS_TOKEN' } }, headers: { 'x-tenant': { secret: 'TENANT' } } },
+    catalog: { baseUrl: 'https://catalog.example.com', auth: { type: 'api-key', in: 'query', name: 'key', value: { secret: 'CATALOG_KEY' } } },
+    me: { baseUrl: 'https://me.example.com', auth: { type: 'forward', header: 'authorization' } },
+    cdn: { baseUrl: 'https://cdn.example.com', auth: { type: 'none' } },
   },
   routes: [
     {
@@ -44,6 +47,14 @@ const structuralMistakes: Record<string, unknown> = {
   'a baseUrl without http': changed((c) => (c.upstreams.api.baseUrl = 'ftp://files.example.com')),
   'a header name with a space': changed((c) => (c.upstreams.api.headers = { 'bad name': 'x' })),
   'a header value that is a number': changed((c) => (c.upstreams.api.headers = { 'x-version': 2 })),
+  'an unknown auth type': changed((c) => (c.upstreams.recs.auth = { type: 'basic' })),
+  'auth without a type': changed((c) => (c.upstreams.recs.auth = { token: { secret: 'T' } })),
+  'bearer without a token': changed((c) => (c.upstreams.recs.auth = { type: 'bearer' })),
+  'a token written out': changed((c) => (c.upstreams.recs.auth.token = 'abc123')),
+  'a secret name in lower case': changed((c) => (c.upstreams.recs.auth.token = { secret: 'recs_token' })),
+  'an api-key in a cookie': changed((c) => (c.upstreams.catalog.auth.in = 'cookie')),
+  'forward with another key': changed((c) => (c.upstreams.me.auth.name = 'x')),
+  'a secret with another key': changed((c) => (c.upstreams.recs.headers['x-tenant'] = { secret: 'TENANT', from: 'kv' })),
   'a timeout in days': changed((c) => (c.upstreams.api.timeout = '2d')),
   'a timeout of 0': changed((c) => (c.upstreams.api.timeout = 0)),
   'no routes': changed((c) => (c.routes = [])),
