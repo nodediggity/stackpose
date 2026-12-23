@@ -135,6 +135,8 @@ export type Config = {
   readonly missingVersion?: 'reject' | 'default';
   /** The version used when it's missing, with `missingVersion: default`. */
   readonly defaultVersion?: string;
+  /** What the OpenAPI document says about the API as a whole. */
+  readonly openapi?: OpenApiInfo;
   readonly upstreams: { readonly [name: string]: Upstream };
   readonly routes: readonly Route[];
 };
@@ -221,6 +223,22 @@ const baseUrl = refine(string(), { pattern: '^[hH][tT][tT][pP][sS]?://[^?#]*$' }
 });
 
 const localHosts = ['localhost', '127.0.0.1', '[::1]'];
+
+/** The OpenAPI document's title and version, and the URLs the API is served at. */
+export type OpenApiInfo = { readonly title?: string; readonly version?: string; readonly servers?: readonly string[] };
+
+const serverUrl = refine(string(), { pattern: '^[hH][tT][tT][pP][sS]?://' }, (text) => {
+  if (!URL.canParse(text)) return { message: 'must be a URL', hint: 'such as https://bff.example.com' };
+  const { protocol } = new URL(text);
+  return protocol === 'http:' || protocol === 'https:' ? { value: text } : { message: 'must use http or https' };
+});
+function openApiInfo() {
+  return object({
+    title: optional(describe(nonEmpty, 'The API\'s name, stackpose unless set.')),
+    version: optional(describe(nonEmpty, 'The API\'s version, 0.0.0 unless set.')),
+    servers: optional(describe(list(serverUrl, 'server'), 'The URLs the API is served at.')),
+  });
+}
 
 const tokenUrl = refine(string(), { pattern: '^[hH][tT][tT][pP][sS]?://[^?#]*$' }, (text) => {
   if (!URL.canParse(text)) return { message: 'must be a URL', hint: 'such as https://auth.example.com/oauth/token' };
@@ -588,6 +606,7 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
     versionHeader: optional(describe(forwardHeader, 'The header the app sends its version in, x-app-version unless set.')),
     missingVersion: optional(describe(oneOf(['reject', 'default'] as const), 'When the version header is missing or isn\'t a version: reject with 400, or use defaultVersion. reject unless set.')),
     defaultVersion: optional(describe(appVersion, 'The version used when the header is missing, with missingVersion: default.')),
+    openapi: optional(describe(openApiInfo(), 'What stackpose build --openapi says about the API as a whole.')),
   }, {
     check(read, at, problems) {
       if (read.missingVersion === 'default' && read.defaultVersion === undefined) {

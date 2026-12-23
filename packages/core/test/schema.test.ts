@@ -16,6 +16,7 @@ const full = {
     cdn: { baseUrl: 'https://cdn.example.com', auth: { type: 'none' } },
     orders: { baseUrl: 'https://orders.example.com', auth: { type: 'oauth2-client-credentials', tokenUrl: 'https://auth.example.com/token', clientId: { secret: 'ORDERS_ID' }, clientSecret: { secret: 'ORDERS_SECRET' }, scopes: ['orders.read'], audience: 'https://orders.api', clientAuth: 'body' } },
   },
+  openapi: { title: 'Shop app', version: '2.1.0', servers: ['https://bff.example.com'] },
   routes: [
     {
       path: '/users/:id/overview',
@@ -52,6 +53,8 @@ const structuralMistakes: Record<string, unknown> = {
   'a list at the root': [full],
   'version as a string': changed((c) => (c.version = '1')),
   'an unknown top-level key': changed((c) => (c.cache = true)),
+  'an empty openapi title': changed((c) => (c.openapi.title = '')),
+  'an unknown openapi key': changed((c) => (c.openapi.name = 'x')),
   'an example on a route with versions': changed((c) => (c.routes[1].example = { id: 1 })),
   'no upstreams': changed((c) => (c.upstreams = {})),
   'an upstream without a baseUrl': changed((c) => delete c.upstreams.api.baseUrl),
