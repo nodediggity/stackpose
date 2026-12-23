@@ -7,26 +7,14 @@
 // doesn't depend on jsonplaceholder. Wrangler comes from npm on each run.
 
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const root = fileURLToPath(new URL('..', import.meta.url));
-const packages = ['core', 'cloudflare', 'cli'];
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-
-function step(text: string): void {
-  console.log(`\n▸ ${text}`);
-}
-
-function sh(command: string, args: readonly string[], cwd: string): string {
-  return execFileSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
-}
+import { makeStarterProject, npm, sh, step } from './starter-project.ts';
 
 /** The fake upstream: the three jsonplaceholder paths the starter route calls. */
 async function fakeUpstream(): Promise<{ server: Server; url: string; calls: string[] }> {
@@ -75,29 +63,8 @@ const work = await mkdtemp(join(tmpdir(), 'stackpose-starter-'));
 const upstream = await fakeUpstream();
 let devProcess: ReturnType<typeof spawn> | undefined;
 try {
-  step('packing @stackpose/core, @stackpose/cloudflare and @stackpose/cli');
-  sh(npm, ['pack', '--silent', ...packages.flatMap((name) => ['-w', `@stackpose/${name}`]), '--pack-destination', work], root);
-  const tarballs = Object.fromEntries(
-    (await readdir(work)).filter((file) => file.endsWith('.tgz')).map((file) => [`@stackpose/${file.split('-')[1]}`, `file:${join(work, file)}`]),
-  );
-  assert.deepEqual(Object.keys(tarballs).sort(), packages.map((name) => `@stackpose/${name}`).sort());
-
-  step('stackpose init app');
-  const app = join(work, 'app');
-  sh(process.execPath, [join(root, 'packages/cli/dist/bin.js'), 'init', 'app'], work);
-
-  // The packages aren't on npm yet: install the tarballs, here and for each other.
-  const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
-  for (const field of ['dependencies', 'devDependencies']) {
-    for (const name of Object.keys(pkg[field])) if (name in tarballs) pkg[field][name] = tarballs[name];
-  }
-  pkg.overrides = tarballs;
-  await writeFile(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
+  const app = await makeStarterProject(work, (text) => text.replace('https://jsonplaceholder.typicode.com', upstream.url));
   const config = join(app, 'stackpose.yaml');
-  await writeFile(config, (await readFile(config, 'utf8')).replace('https://jsonplaceholder.typicode.com', upstream.url));
-
-  step('npm install');
-  sh(npm, ['install', '--no-audit', '--no-fund'], app);
 
   step('stackpose validate, stackpose build, wrangler deploy --dry-run');
   console.log(sh(npm, ['exec', '--', 'stackpose', 'validate'], app).trim());
