@@ -20,16 +20,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      # Fails the pull request if the config has problems, each with its line.
-      - run: npx stackpose validate
-      - run: npx stackpose build
-      # Proves the Worker bundles, without touching Cloudflare.
-      - run: npx wrangler deploy --dry-run --outdir dist
+      # Validates the config, showing each problem on its line of the pull request,
+      # builds it, and proves the Worker bundles, without touching Cloudflare.
+      - uses: nodediggity/stackpose/action@v__VERSION__
 
   deploy:
     needs: check

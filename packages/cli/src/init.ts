@@ -11,7 +11,7 @@ const template = fileURLToPath(new URL('../templates/basic/', import.meta.url));
 const renamed: { readonly [name: string]: string } = { _gitignore: '.gitignore', _github: '.github' };
 
 // Only these hold the placeholders.
-const filled = new Set(['package.json', 'wrangler.toml']);
+const filled = new Set(['package.json', 'wrangler.toml', '.github/workflows/deploy.yml']);
 
 // Only a file that's already there is skipped: a folder in the way of one is an error.
 const exists = Symbol('exists');
