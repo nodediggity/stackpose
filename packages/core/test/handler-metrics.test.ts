@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createHandler, validateConfig, type RequestMetrics } from '@stackpose/core';
+import { createHandler, validateConfig, type HandlerOptions, type RequestMetrics } from '@stackpose/core';
 import { fakeClock, fakeUpstream, settle } from './fake-upstream.ts';
 
 const env = {};
 
-function handler(onMetrics: (report: RequestMetrics) => unknown) {
+function handler(onMetrics: NonNullable<HandlerOptions["onMetrics"]>) {
   const result = validateConfig({
     version: 1,
     upstreams: { api: { baseUrl: 'https://api.example.com' } },
@@ -100,4 +100,41 @@ test("a hook that throws or rejects never changes the response", async () => {
     assert.equal(response.status, 404);
     await settle();
   }
+});
+
+test("onMetrics gets the request's context, and a promise it returns is handed to waitUntil", async () => {
+  const contexts: unknown[] = [];
+  const deferred: Promise<unknown>[] = [];
+  let finish = () => {};
+  const sending = new Promise<void>((resolve) => (finish = resolve));
+  const { handle } = handler((_report, context) => {
+    contexts.push(context);
+    return sending;
+  });
+  const context = { env, waitUntil: (promise: Promise<unknown>) => void deferred.push(promise), tenant: 'a' };
+  const response = await handle(new Request('https://bff.example.com/nowhere'), context);
+  assert.equal(response.status, 404);
+  assert.deepEqual(contexts, [context]);
+  assert.equal(deferred.length, 1);
+  let done = false;
+  void deferred[0]!.then(() => (done = true));
+  await settle();
+  assert.equal(done, false);
+  finish();
+  await settle();
+  assert.equal(done, true);
+});
+
+test('a promise handed to waitUntil never rejects, and a hook that returns nothing hands over nothing', async () => {
+  const deferred: Promise<unknown>[] = [];
+  const waitUntil = (promise: Promise<unknown>) => void deferred.push(promise);
+  const rejecting = handler(() => Promise.reject(new Error('metrics backend down')));
+  await rejecting.handle(new Request('https://bff.example.com/nowhere'), { env, waitUntil });
+  assert.equal(deferred.length, 1);
+  assert.equal(await deferred[0], undefined);
+  for (const returned of [undefined, 1, { then: 'not a function' }]) {
+    const quiet = handler(() => returned);
+    await quiet.handle(new Request('https://bff.example.com/nowhere'), { env, waitUntil });
+  }
+  assert.equal(deferred.length, 1);
 });

@@ -1,8 +1,16 @@
-import { createHandler, formatPath, validateConfig, type Fetch, type Problem } from '@stackpose/core';
+import { createHandler, formatPath, validateConfig, type Fetch, type HandleContext, type Problem, type RequestMetrics } from '@stackpose/core';
+
+export type { RequestMetrics } from '@stackpose/core';
+
+/** A Worker's bindings: secrets and variables (text), and bindings such as KV or Analytics Engine (objects). */
+export type WorkerEnv = { readonly [name: string]: unknown };
+
+/** The part of Workers' execution context stackpose uses, so it needs no dependency on `@cloudflare/workers-types`. */
+export type ExecutionContext = { waitUntil(promise: Promise<unknown>): void; passThroughOnException(): void };
 
 /** What a Workers module exports. */
 export type Worker = {
-  readonly fetch: (request: Request, env?: { readonly [name: string]: unknown }) => Promise<Response>;
+  readonly fetch: (request: Request, env?: WorkerEnv, ctx?: ExecutionContext) => Promise<Response>;
 };
 
 export type WorkerOptions = {
@@ -12,7 +20,16 @@ export type WorkerOptions = {
   readonly healthPath?: string | null;
   /** The most, in bytes, a request's body may hold (1 MB unless set) and an upstream's response body (5 MB). */
   readonly limits?: { readonly requestBytes?: number; readonly upstreamBytes?: number };
+  /**
+   * Called once for every request but the health check, after its response is built, with the Worker's whole `env`
+   * and `ctx`, so it can write to an Analytics Engine binding. A promise it returns is handed to `ctx.waitUntil`. It
+   * runs before the response is returned, so its synchronous part should be quick. An error it throws is caught.
+   */
+  readonly onMetrics?: (report: RequestMetrics, env: WorkerEnv, ctx: ExecutionContext | undefined) => unknown;
 };
+
+/** What the core is handed for each request: the text bindings, and the Worker's own `env` and `ctx` for onMetrics. */
+type WorkerContext = HandleContext & { readonly workerEnv: WorkerEnv; readonly ctx: ExecutionContext | undefined };
 
 /**
  * Turns a config into a Workers module: `export default createWorker(config)`. The config is checked once, when the
@@ -22,20 +39,31 @@ export function createWorker(config: unknown, options: WorkerOptions = {}): Work
   const result = validateConfig(config);
   if (!result.ok) throw new Error(['stackpose config is invalid:', ...result.problems.map(describe)].join('\n'));
   checkOptions(options);
-  const handle = createHandler(result.config, {
+  const { onMetrics } = options;
+  const handle = createHandler<WorkerContext>(result.config, {
     // Workers throws "Illegal invocation" when fetch is called as a method of another object, so call it plainly.
     fetch: options.fetch ?? ((url, init) => fetch(url, init)),
     ...(options.healthPath === undefined ? {} : { healthPath: options.healthPath }),
     ...(options.limits === undefined ? {} : { limits: options.limits }),
+    ...(onMetrics === undefined ? {} : { onMetrics: (report, { workerEnv, ctx }) => onMetrics(report, workerEnv, ctx) }),
   });
-  return { fetch: (request, env = {}) => handle(request, { env: textBindings(env) }) };
+  return {
+    fetch: (request, env = {}, ctx) =>
+      handle(request, {
+        env: textBindings(env),
+        workerEnv: env,
+        ctx,
+        // Called on ctx: Workers throws "Illegal invocation" for a waitUntil taken off it.
+        ...(ctx === undefined ? {} : { waitUntil: (promise: Promise<unknown>) => ctx.waitUntil(promise) }),
+      }),
+  };
 }
 
 /**
  * Workers' `env` holds secrets and variables, which are text, and bindings such as KV, which are objects. Only the text
  * ones reach templates, so `${env.X}` can never render an object: naming one is `missing_value`, like an unset secret.
  */
-function textBindings(env: { readonly [name: string]: unknown }): { readonly [name: string]: string } {
+function textBindings(env: WorkerEnv): { readonly [name: string]: string } {
   const text: { [name: string]: string } = Object.create(null);
   for (const [name, value] of Object.entries(env)) if (typeof value === 'string') text[name] = value;
   return text;

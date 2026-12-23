@@ -4,7 +4,7 @@ import { routeTable } from './routes.ts';
 import type { RouteErrorCode, StepErrorCode } from './response.ts';
 import { cancelled, platformClock, runRoute, type Clock, type Fetch, type RouteFailure, type StepReport } from './run.ts';
 
-export type HandlerOptions = {
+export type HandlerOptions<Context extends HandleContext = HandleContext> = {
   readonly fetch: Fetch;
   readonly clock?: Clock;
   readonly random?: () => number;
@@ -13,10 +13,11 @@ export type HandlerOptions = {
   /** Where the health check answers, `/__stackpose/health` unless moved; `null` turns it off. */
   readonly healthPath?: string | null;
   /**
-   * Called once for every request but the health check, after its response is built. An error it throws, or a
-   * promise it returns that rejects, is caught: metrics never change a response.
+   * Called once for every request but the health check, after its response is built, with the context the request was
+   * handled with. A promise it returns is handed to the context's `waitUntil`, so work it starts can finish after the
+   * response is sent. An error it throws, or a promise it returns that rejects, is caught: metrics never change a response.
    */
-  readonly onMetrics?: (report: RequestMetrics) => unknown;
+  readonly onMetrics?: (report: RequestMetrics, context: Context) => unknown;
   /**
    * Where each failed step, and each route that failed by itself, is written as one line of JSON: `console.warn` unless
    * set, and nowhere when `null`. Lines hold only names, codes and times: never bodies, headers, URLs or `env`.
@@ -39,9 +40,14 @@ export type RequestMetrics = {
   readonly steps: readonly StepReport[];
 };
 
-export type HandleContext = { readonly env: { readonly [name: string]: string } };
+export type HandleContext = {
+  /** What `${env.NAME}` reads. */
+  readonly env: { readonly [name: string]: string };
+  /** Keeps the platform running until a promise settles, after the response is sent, as Workers' `ctx.waitUntil`. */
+  readonly waitUntil?: (promise: Promise<unknown>) => void;
+};
 
-export type Handle = (request: Request, context: HandleContext) => Promise<Response>;
+export type Handle<Context extends HandleContext = HandleContext> = (request: Request, context: Context) => Promise<Response>;
 
 const jsonType = 'application/json; charset=utf-8';
 
@@ -83,6 +89,14 @@ function notAllowed(allow: readonly string[]): Response {
   return errorResponse(405, { error: { code: 'method_not_allowed', message: `this path takes ${listed}` } }, { allow: listed });
 }
 
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (typeof value === 'object' || typeof value === 'function') && value !== null && typeof (value as { then?: unknown }).then === 'function';
+}
+
+function ignore(): undefined {
+  return undefined;
+}
+
 /** A HEAD request gets the headers it would have had, and no body. */
 function withoutBody(response: Response): Response {
   return new Response(null, { status: response.status, headers: response.headers });
@@ -109,7 +123,7 @@ function serverTiming(steps: readonly StepReport[], totalMs: number): string {
 }
 
 /** Answers HTTP requests for a validated config. Routes are compiled once, here. */
-export function createHandler(config: Config, options: HandlerOptions): Handle {
+export function createHandler<Context extends HandleContext = HandleContext>(config: Config, options: HandlerOptions<Context>): Handle<Context> {
   const routes = routeTable(config.routes);
   const forwarded = config.forwardHeaders ?? [];
   const healthPath = options.healthPath === undefined ? '/__stackpose/health' : options.healthPath;
@@ -152,7 +166,8 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
     const body = isMap ? { ...run.value, _errors: run.partial } : run.value;
     return new Response(JSON.stringify(body), { status: 200, headers });
   };
-  return async (request, { env }) => {
+  return async (request, context) => {
+    const { env } = context;
     const began = clock.now();
     const seen: Seen = { route: null, steps: [] };
     let response: Response;
@@ -175,7 +190,12 @@ export function createHandler(config: Config, options: HandlerOptions): Handle {
         steps,
       });
       try {
-        Promise.resolve(options.onMetrics(report)).catch(() => {});
+        const sent: unknown = options.onMetrics(report, context);
+        if (isThenable(sent)) {
+          // Caught whether or not there is a waitUntil to hand it to: `?.` would skip building it.
+          const settled = Promise.resolve(sent).then(ignore, ignore);
+          context.waitUntil?.(settled);
+        }
       } catch {
         // Metrics never change a response.
       }
