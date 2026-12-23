@@ -1,0 +1,83 @@
+name: stackpose check
+description: Validate a stackpose config, build it, and prove the Worker bundles, without deploying.
+author: stackpose
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  working-directory:
+    description: The project's folder, relative to the repository.
+    required: false
+    default: "."
+  config:
+    description: The config, relative to working-directory.
+    required: false
+    default: stackpose.yaml
+  node-version:
+    description: The Node.js version to set up.
+    required: false
+    default: "22"
+  openapi:
+    description: Where to write the OpenAPI document, relative to working-directory. Left out unless given.
+    required: false
+    default: ""
+
+outputs:
+  config-json:
+    description: The built config's path.
+    value: ${{ steps.build.outputs.config-json }}
+  openapi:
+    description: The OpenAPI document's path, when openapi was given.
+    value: ${{ steps.build.outputs.openapi }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: npm
+        cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+
+    - name: Install
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: npm ci
+
+    # Each problem becomes an error on its line of the pull request. The config's
+    # path is made absolute, so GitHub finds the file from any working-directory.
+    - name: Validate
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        CONFIG: ${{ inputs.config }}
+        MATCHER: ${{ github.action_path }}/stackpose-problems.json
+      run: |
+        echo "::add-matcher::$MATCHER"
+        status=0
+        npx --no-install stackpose validate "$(node -p 'require("node:path").resolve(process.argv[1])' "$CONFIG")" || status=$?
+        echo "::remove-matcher owner=stackpose::"
+        exit "$status"
+
+    - name: Build
+      id: build
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        CONFIG: ${{ inputs.config }}
+        OPENAPI: ${{ inputs.openapi }}
+      run: |
+        if [ -n "$OPENAPI" ]; then
+          npx --no-install stackpose build "$CONFIG" --openapi "$OPENAPI"
+          echo "openapi=$(node -p 'require("node:path").resolve(process.argv[1])' "$OPENAPI")" >> "$GITHUB_OUTPUT"
+        else
+          npx --no-install stackpose build "$CONFIG"
+        fi
+        echo "config-json=$(node -p 'const path = require("node:path"); path.resolve(path.dirname(process.argv[1]), ".stackpose", "config.json")' "$CONFIG")" >> "$GITHUB_OUTPUT"
+
+    # Proves the Worker bundles, without touching Cloudflare.
+    - name: Bundle
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: npx --no-install wrangler deploy --dry-run --outdir "$RUNNER_TEMP/stackpose-bundle"
