@@ -146,6 +146,10 @@ The document also has the path parameters, the query values and headers the rout
 
 To make a client, give the document to a generator: [Swift OpenAPI Generator](https://github.com/apple/swift-openapi-generator) for Swift, or [OpenAPI Generator](https://openapi-generator.tech) for Kotlin, as in `openapi-generator-cli generate -i openapi.json -g kotlin -o client`. Check that your generator's version reads OpenAPI 3.1.
 
+## CI
+
+The starter's `.github/workflows/deploy.yml` checks every pull request with the [stackpose GitHub Action](../../action/README.md), which validates the config (each problem shows on its line), builds it, and bundles the Worker with `wrangler deploy --dry-run`. On `main` it deploys with Cloudflare's Action, which needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+
 ## Options
 
 `createWorker(config, options)` takes:
