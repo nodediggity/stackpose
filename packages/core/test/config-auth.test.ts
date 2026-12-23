@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validateConfig, type Config } from '@stackpose/core';
-import { minimal, problemsOf } from './fixtures.ts';
+import { minimal, problemsOf, routeOf } from './fixtures.ts';
 
 function withAuth(auth: unknown, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return { ...minimal(), upstreams: { api: { baseUrl: 'https://api.example.com', auth, ...extra } } };
@@ -79,7 +79,7 @@ test("a secret may be a header's whole value, in an upstream or a step", () => {
   config.routes[0].steps.user.headers = { 'x-tenant-key': { secret: 'TENANT_KEY' } };
   const read = accepted(config);
   assert.deepEqual(read.upstreams.api?.headers, { 'x-api-key': { secret: 'API_KEY' } });
-  assert.deepEqual(read.routes[0]?.steps.user?.headers, { 'x-tenant-key': { secret: 'TENANT_KEY' } });
+  assert.deepEqual(routeOf(read).steps.user?.headers, { 'x-tenant-key': { secret: 'TENANT_KEY' } });
 });
 
 test('a secret is nowhere else: not in a query, a body, a default or respond', () => {

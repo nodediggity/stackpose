@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { validateConfig, type Problem } from '@stackpose/core';
+import { validateConfig, type Config, type Problem, type Route, type RouteSteps } from '@stackpose/core';
 
 export function minimal(): Record<string, unknown> {
   return {
@@ -35,3 +35,10 @@ export const starter = {
     },
   ],
 };
+
+/** A route that has its own steps, for tests that run or inspect them; fails the test for a route with versions. */
+export function routeOf(config: Config, index = 0): Route & RouteSteps {
+  const route = config.routes[index];
+  assert.ok(route !== undefined && route.versions === undefined, `expected routes[${index}] to have its own steps`);
+  return route;
+}

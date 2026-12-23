@@ -1,4 +1,7 @@
-import type { Config, Route, Step } from './config.ts';
+import type { Config, RouteSteps, Step } from './config.ts';
+
+/** What a run needs from a route: its steps and response, and its budget. A route's version has the route's budget. */
+export type RunnableRoute = RouteSteps & { readonly timeout?: number };
 import { dependencies } from './plan.ts';
 import { stepRequest, type Credentials, type StepRequest } from './request.ts';
 import { shape } from './shape.ts';
@@ -114,7 +117,7 @@ class Failed extends Error {
 export const cancelled: RouteFailure = { error: { code: 'cancelled', message: 'the request was cancelled' } };
 
 /** Runs a validated route's steps, each as soon as every step it reads has finished. */
-export async function runSteps(config: Config, route: Route, input: RouteInput, given: RunOptions): Promise<StepsRun> {
+export async function runSteps(config: Config, route: RunnableRoute, input: RouteInput, given: RunOptions): Promise<StepsRun> {
   const options = withTokens(given);
   const reads = dependencies(route);
   const results = new Map<string, unknown>();
@@ -310,7 +313,7 @@ export type RouteRun =
   | { readonly ok: false; readonly failure: RouteFailure; readonly steps: readonly StepReport[] };
 
 /** Runs a validated route's steps, then shapes its `respond` from their results and the request. */
-export async function runRoute(config: Config, route: Route, input: RouteInput, options: RunOptions): Promise<RouteRun> {
+export async function runRoute(config: Config, route: RunnableRoute, input: RouteInput, options: RunOptions): Promise<RouteRun> {
   const run = await runSteps(config, route, input, options);
   if (!run.ok) return run;
   const shaped = shape(route.respond, { ...run.results, request: input.request });

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runSteps, validateConfig, type Config } from '@stackpose/core';
 import { fakeClock, fakeUpstream, outcome, routeConfig, settle } from './fake-upstream.ts';
+import { routeOf } from './fixtures.ts';
 
 const input = { request: { params: {}, query: {}, headers: {} }, env: {} };
 
@@ -10,7 +11,7 @@ test('an attempt that runs past its timeout is aborted and fails with upstream_t
   const upstream = fakeUpstream();
   const clock = fakeClock();
   let done = false;
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock }).finally(() => (done = true));
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch, clock }).finally(() => (done = true));
   await clock.advance(799);
   assert.equal(done, false);
   assert.equal(upstream.call('/me').aborted, false);
@@ -42,7 +43,7 @@ test("the timeout is the step's, else the upstream's, else 5 s", async () => {
   const config: Config = result.config;
   const upstream = fakeUpstream();
   const clock = fakeClock();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch, clock });
   const aborted = () => ['/own', '/inherited', '/fallback'].filter((path) => upstream.call(path).aborted);
   await clock.advance(99);
   assert.deepEqual(aborted(), []);
@@ -64,7 +65,7 @@ test('an answer in time stops its timer', async () => {
   const config = routeConfig({ user: { upstream: 'api', path: '/me', timeout: '800ms' } });
   const upstream = fakeUpstream();
   const clock = fakeClock();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch, clock });
   await settle();
   assert.equal(clock.waiting(), 2, "the step's timer and the route's budget");
   upstream.call('/me').answer(200, { id: 1 });
@@ -77,11 +78,11 @@ test("the route's budget aborts every step and fails the route, whatever their p
     user: { upstream: 'api', path: '/me', timeout: '5s', onError: 'omit' },
     feed: { upstream: 'api', path: '/feed', timeout: '5s', onError: 'partial' },
   });
-  const timed = { ...config, routes: [{ ...config.routes[0]!, timeout: 1000 }] };
+  const timed = { ...config, routes: [{ ...routeOf(config), timeout: 1000 }] };
   const upstream = fakeUpstream();
   const clock = fakeClock();
   let done = false;
-  const running = runSteps(timed, timed.routes[0]!, input, { fetch: upstream.fetch, clock }).finally(() => (done = true));
+  const running = runSteps(timed, routeOf(timed), input, { fetch: upstream.fetch, clock }).finally(() => (done = true));
   await clock.advance(999);
   assert.equal(done, false);
   await clock.advance(1);
@@ -99,7 +100,7 @@ test('the budget is 10 s when the route sets none, and counts across steps that 
   const upstream = fakeUpstream();
   const clock = fakeClock();
   let done = false;
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock }).finally(() => (done = true));
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch, clock }).finally(() => (done = true));
   await clock.advance(6000);
   upstream.call('/me').answer(200, { id: 'u1' });
   await clock.advance(3999);
@@ -114,7 +115,7 @@ test('a route that finishes in time leaves no timers waiting', async () => {
   const config = routeConfig({ user: { upstream: 'api', path: '/me' } });
   const upstream = fakeUpstream();
   const clock = fakeClock();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch, clock });
   await settle();
   assert.equal(clock.waiting(), 2);
   upstream.call('/me').answer(200, {});
@@ -131,7 +132,7 @@ test("an aborted caller's signal aborts every step and cancels the route", async
   const upstream = fakeUpstream();
   const clock = fakeClock();
   const caller = new AbortController();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock, signal: caller.signal });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch, clock, signal: caller.signal });
   await settle();
   caller.abort();
   assert.deepEqual(outcome(await running), { ok: false, failure: { error: { code: 'cancelled', message: 'the request was cancelled' } } });
@@ -146,7 +147,7 @@ test('a signal already aborted cancels the route before any step starts', async 
   const config = routeConfig({ user: { upstream: 'api', path: '/me' } });
   const upstream = fakeUpstream();
   const clock = fakeClock();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock, signal: AbortSignal.abort() });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch, clock, signal: AbortSignal.abort() });
   assert.deepEqual(outcome(await running), { ok: false, failure: { error: { code: 'cancelled', message: 'the request was cancelled' } } });
   await settle();
   assert.equal(upstream.calls.length, 0);
@@ -168,7 +169,7 @@ test("a finished route stops listening to the caller's signal", async () => {
     listening -= 1;
     remove(...args);
   };
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock: fakeClock(), signal: caller.signal });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch, clock: fakeClock(), signal: caller.signal });
   await settle();
   assert.equal(listening, 1);
   upstream.call('/me').answer(200, {});

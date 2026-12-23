@@ -1,6 +1,7 @@
 import type { Path, Problem } from './problems.ts';
 import { loops } from './plan.ts';
 import { checkRouteTemplates, checkUpstreamTemplates } from './references.ts';
+import { coveredBy, inRange, isEmptyRange, parseAppVersion, parseRange, type Range } from './semver.ts';
 import { closest, listed } from './suggest.ts';
 import {
   describe,
@@ -78,19 +79,43 @@ export type Step = {
   readonly retry: { readonly attempts: number };
 };
 
-export type Route = {
-  readonly path: string;
-  readonly method: Method;
+/** What a route runs: its steps, and the response shaped from them. */
+export type RouteSteps = {
   readonly steps: { readonly [name: string]: Step };
   readonly respond: Json;
+};
+
+/** One way a route answers, for the app versions its range matches. */
+export type RouteVersion = RouteSteps & { readonly range: string };
+
+type RouteBase = {
+  readonly path: string;
+  readonly method: Method;
   /** Milliseconds the whole request may take. */
   readonly timeout?: number;
 };
+
+/** A route runs its steps, or, with `versions`, the steps of the first version whose range matches the app's version. */
+export type Route = RouteBase & (
+  | (RouteSteps & { readonly versions?: undefined })
+  | { readonly versions: readonly RouteVersion[]; readonly steps?: undefined; readonly respond?: undefined }
+);
+
+/** Each set of steps a route has, with where it is in the route: the route's own, or each version's. */
+export function stepSets(route: Route): readonly { readonly at: Path; readonly steps: RouteSteps }[] {
+  return route.versions === undefined ? [{ at: [], steps: route }] : route.versions.map((version, index) => ({ at: ['versions', index], steps: version }));
+}
 
 export type Config = {
   readonly version: 1;
   /** Request headers templates may read, in lower case. */
   readonly forwardHeaders?: readonly string[];
+  /** The header the app sends its version in, in lower case: `x-app-version` unless set. */
+  readonly versionHeader?: string;
+  /** What a versioned route does when the version header is missing or isn't a version: `reject` unless set. */
+  readonly missingVersion?: 'reject' | 'default';
+  /** The version used when it's missing, with `missingVersion: default`. */
+  readonly defaultVersion?: string;
   readonly upstreams: { readonly [name: string]: Upstream };
   readonly routes: readonly Route[];
 };
@@ -191,6 +216,15 @@ const tokenUrl = refine(string(), { pattern: '^[hH][tT][tT][pP][sS]?://[^?#]*$' 
 
 const scope = refine(string(), { pattern: '^[!#-\\[\\]-~]+$' }, (text) =>
   /^[\x21\x23-\x5b\x5d-\x7e]+$/.test(text) ? { value: text } : { message: "can't hold spaces or quotes", hint: 'list each scope on its own' },
+);
+
+const range = refine(string({ suggestQuotes: true }), {}, (text) => {
+  const read = parseRange(text);
+  return read.ok ? { value: text } : { message: read.message, hint: read.hint };
+});
+
+const appVersion = refine(string({ suggestQuotes: true }), {}, (text) =>
+  parseAppVersion(text) === undefined ? { message: 'is not a version', hint: 'write 1 to 3 numbers, such as 4.2.0' } : { value: text },
 );
 
 const nonEmpty = refine(string(), { minLength: 1 }, (text) => (text === '' ? { message: "can't be empty" } : { value: text }));
@@ -389,61 +423,129 @@ function step(declaredUpstreams: readonly string[]) {
 }
 
 function configSchema(declaredUpstreams: readonly string[], forwarded: readonly string[]) {
-  const route = object(
-    {
-      path: describe(routePath, 'The path the app calls, such as /users/:id.'),
-      method: withDefault(oneOf(methods), 'GET'),
-      steps: describe(
-        record(step(declaredUpstreams), {
-          atLeastOne: 'step',
-          atMost: { count: maxSteps, nouns: 'steps', within: 'a route' },
-          checkKey: checkStepName,
-          keysJson: { pattern: stepName.source, not: { enum: [...reservedStepNames, routeTotal] } },
-        }),
-        'The upstream calls, by name. A step runs after the steps its ${...} references name.',
-      ),
-      respond: describe(json(), 'The response, with $path references to the steps\' results.'),
-      timeout: optional(describe(duration(), 'How long the whole request may take, 10s unless set.')),
-    },
-    {
-      check(read, at, problems) {
-        const writing = Object.entries(read.steps).filter(([, step]) => writes(step.method)).map(([name]) => name);
-        if (writing.length > 1) {
-          problems.push({ path: [...at, 'steps'], message: 'can have only one step that writes', hint: `${listed(writing)} use POST, PUT, PATCH or DELETE` });
-        }
-        checkNoSecrets(read.respond, [...at, 'respond'], problems);
-        if (typeof read.respond === 'object' && read.respond !== null && Object.hasOwn(read.respond, '_errors')) {
-          problems.push({ path: [...at, 'respond', '_errors'], message: 'is kept for stackpose', hint: 'a partial response lists its failed steps in _errors' });
-        }
-        checkRouteTemplates(read, forwarded, at, problems);
-        for (const loop of loops(read)) {
-          problems.push({ path: [...at, 'steps', loop[0] ?? ''], message: `reads itself: ${loop.join(' -> ')}`, hint: 'a step can only read steps that finish before it starts' });
-        }
-      },
-    },
+  const steps = describe(
+    record(step(declaredUpstreams), {
+      atLeastOne: 'step',
+      atMost: { count: maxSteps, nouns: 'steps', within: 'a route' },
+      checkKey: checkStepName,
+      keysJson: { pattern: stepName.source, not: { enum: [...reservedStepNames, routeTotal] } },
+    }),
+    'The upstream calls, by name. A step runs after the steps its ${...} references name.',
   );
+  const respond = describe(json(), 'The response, with $path references to the steps\' results.');
+  const version = object({
+    range: describe(range, 'The app versions this answers, in npm\'s syntax, such as ">=4.2.0" or "4.x || 5.x".'),
+    steps,
+    respond,
+  });
+  const fields = object({
+    path: describe(routePath, 'The path the app calls, such as /users/:id.'),
+    method: withDefault(oneOf(methods), 'GET'),
+    steps: optional(steps),
+    respond: optional(respond),
+    versions: optional(describe(list(version, 'version'), 'Ways to answer, by app version: the first whose range matches answers.')),
+    timeout: optional(describe(duration(), 'How long the whole request may take, 10s unless set.')),
+  });
+  const bodyKeys = ['steps', 'respond'] as const;
+  const route: Schema<Route> = {
+    json: {
+      ...fields.json,
+      // A property whose schema is false can't be there.
+      oneOf: [
+        { required: [...bodyKeys], properties: { steps: true, respond: true, versions: false } },
+        { required: ['versions'], properties: { versions: true, steps: false, respond: false } },
+      ],
+    },
+    read(value, at, problems) {
+      const before = problems.length;
+      const read = fields.read(value, at, problems);
+      if (isMap(value)) {
+        for (const key of bodyKeys) {
+          if (Object.hasOwn(value, 'versions') && Object.hasOwn(value, key)) {
+            problems.push({ path: [...at, key], message: "can't be used with versions", hint: 'put steps and respond in each version' });
+          } else if (!Object.hasOwn(value, 'versions') && !Object.hasOwn(value, key)) {
+            problems.push({ path: [...at, key], message: 'is required' });
+          }
+        }
+      }
+      if (read === undefined || problems.length > before) return undefined;
+      const checked = read as unknown as Route;
+      checkRoute(checked, at, problems);
+      return problems.length === before ? checked : undefined;
+    },
+  };
+  function checkRoute(read: Route, at: Path, problems: Problem[]): void {
+    for (const set of stepSets(read)) {
+      const where = [...at, ...set.at];
+      const writing = Object.entries(set.steps.steps).filter(([, step]) => writes(step.method)).map(([name]) => name);
+      if (writing.length > 1) {
+        problems.push({ path: [...where, 'steps'], message: 'can have only one step that writes', hint: `${listed(writing)} use POST, PUT, PATCH or DELETE` });
+      }
+      checkNoSecrets(set.steps.respond, [...where, 'respond'], problems);
+      const shaped = set.steps.respond;
+      if (typeof shaped === 'object' && shaped !== null && Object.hasOwn(shaped, '_errors')) {
+        problems.push({ path: [...where, 'respond', '_errors'], message: 'is kept for stackpose', hint: 'a partial response lists its failed steps in _errors' });
+      }
+      checkRouteTemplates({ path: read.path, method: read.method, ...set.steps }, forwarded, where, problems);
+      for (const loop of loops(set.steps)) {
+        problems.push({ path: [...where, 'steps', loop[0] ?? ''], message: `reads itself: ${loop.join(' -> ')}`, hint: 'a step can only read steps that finish before it starts' });
+      }
+    }
+    const earlier: Range[] = [];
+    read.versions?.forEach((version, index) => {
+      const parsed = parseRange(version.range);
+      if (!parsed.ok) return;
+      const where = [...at, 'versions', index, 'range'];
+      if (isEmptyRange(parsed.range)) problems.push({ path: where, message: 'matches no version', hint: 'check that its lower end is below its upper end' });
+      else if (coveredBy(parsed.range, earlier)) {
+        problems.push({ path: where, message: 'is never used: earlier ranges match every version it does', hint: 'move it above the ranges that cover it, or remove it' });
+      }
+      earlier.push(parsed.range);
+    });
+  }
   return object({
     version: describe(literal(1), 'The format version.'),
     upstreams: describe(record(upstream(forwarded), { atLeastOne: 'upstream' }), 'The APIs that steps call, by name.'),
     routes: describe(list(route, 'route'), 'The paths the app calls.'),
     forwardHeaders: optional(describe(list(forwardHeader, 'header'), 'Request headers that ${request.headers.name} may read. Others read nothing.')),
+    versionHeader: optional(describe(forwardHeader, 'The header the app sends its version in, x-app-version unless set.')),
+    missingVersion: optional(describe(oneOf(['reject', 'default'] as const), 'When the version header is missing or isn\'t a version: reject with 400, or use defaultVersion. reject unless set.')),
+    defaultVersion: optional(describe(appVersion, 'The version used when the header is missing, with missingVersion: default.')),
   }, {
     check(read, at, problems) {
+      if (read.missingVersion === 'default' && read.defaultVersion === undefined) {
+        problems.push({ path: [...at, 'defaultVersion'], message: 'is required with missingVersion: default' });
+      }
+      if (read.missingVersion !== 'default' && read.defaultVersion !== undefined) {
+        problems.push({ path: [...at, 'defaultVersion'], message: 'only applies with missingVersion: default' });
+      }
+      const fallback = read.missingVersion === 'default' && read.defaultVersion !== undefined ? parseAppVersion(read.defaultVersion) : undefined;
       const first = new Map<string, number>();
       read.routes.forEach((route, index) => {
         const key = `${route.method} ${routeShape(route.path)}`;
         const earlier = first.get(key);
         if (earlier === undefined) first.set(key, index);
         else problems.push({ path: [...at, 'routes', index, 'path'], message: `matches the same requests as routes[${earlier}]`, hint: 'give one a different method or path' });
-        for (const [name, step] of Object.entries(route.steps)) {
-          const sent = authHeader(read.upstreams[step.upstream]?.auth);
-          for (const header of Object.keys(step.headers ?? {})) {
-            if (header.toLowerCase() !== sent) continue;
-            problems.push({
-              path: [...at, 'routes', index, 'steps', name, 'headers', header],
-              message: "is sent by the upstream's auth",
-              hint: `remove it here, or remove auth from upstreams.${step.upstream}`,
-            });
+        if (fallback !== undefined && route.versions !== undefined) {
+          const served = route.versions.some((version) => {
+            const parsed = parseRange(version.range);
+            return parsed.ok && inRange(parsed.range, fallback);
+          });
+          if (!served) {
+            problems.push({ path: [...at, 'routes', index, 'versions'], message: `has no range for defaultVersion ${read.defaultVersion}`, hint: 'add a range that matches it, or change defaultVersion' });
+          }
+        }
+        for (const set of stepSets(route)) {
+          for (const [name, step] of Object.entries(set.steps.steps)) {
+            const sent = authHeader(read.upstreams[step.upstream]?.auth);
+            for (const header of Object.keys(step.headers ?? {})) {
+              if (header.toLowerCase() !== sent) continue;
+              problems.push({
+                path: [...at, 'routes', index, ...set.at, 'steps', name, 'headers', header],
+                message: "is sent by the upstream's auth",
+                hint: `remove it here, or remove auth from upstreams.${step.upstream}`,
+              });
+            }
           }
         }
       });

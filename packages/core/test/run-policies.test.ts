@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runRoute, runSteps } from '@stackpose/core';
 import { fakeUpstream, outcome, paths, routeConfig, settle } from './fake-upstream.ts';
+import { routeOf } from './fixtures.ts';
 
 const input = { request: { params: {}, query: {}, headers: {} }, env: {} };
 
@@ -15,7 +16,7 @@ test("omit leaves the step without a value, respond leaves out what reads it, an
     { name: '$user.name', recommendations: '$recs.items', feed: '$feed' },
   );
   const upstream = fakeUpstream();
-  const running = runRoute(config, config.routes[0]!, input, { fetch: upstream.fetch });
+  const running = runRoute(config, routeOf(config), input, { fetch: upstream.fetch });
   await settle();
   upstream.call('/recs').answer(503);
   await settle();
@@ -34,7 +35,7 @@ test('default gives the step its default, even null', async () => {
     { albums: '$albums.items', tags: ['$tags'] },
   );
   const upstream = fakeUpstream();
-  const running = runRoute(config, config.routes[0]!, input, { fetch: upstream.fetch });
+  const running = runRoute(config, routeOf(config), input, { fetch: upstream.fetch });
   await settle();
   upstream.call('/albums').fail(new TypeError('fetch failed'));
   upstream.call('/tags').answer(500);
@@ -52,7 +53,7 @@ test('partial gives the step null, which respond leaves out of a map, and report
     { name: '$user.name', orders: '$orders', offers: '$offers', tips: '$tips', both: ['$orders', '$tips'] },
   );
   const upstream = fakeUpstream();
-  const running = runRoute(config, config.routes[0]!, input, { fetch: upstream.fetch });
+  const running = runRoute(config, routeOf(config), input, { fetch: upstream.fetch });
   await settle();
   upstream.call('/orders').answer(502);
   upstream.call('/offers').fail(new TypeError('fetch failed'));
@@ -74,7 +75,7 @@ test("a partial step's result is null, where an omitted step's has no value", as
     offers: { upstream: 'api', path: '/offers', onError: 'omit' },
   });
   const upstream = fakeUpstream();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch });
   await settle();
   upstream.call('/orders').answer(500);
   upstream.call('/offers').answer(500);
@@ -91,7 +92,7 @@ test("a step reading an omitted or partial step doesn't run, and fails with that
     recs: { upstream: 'api', path: '/recs/${user.id}' },
   });
   const upstream = fakeUpstream();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch });
   await settle();
   upstream.call('/me').answer(503);
   assert.deepEqual(outcome(await running), {
@@ -109,7 +110,7 @@ test("each step reading a failed step takes its own policy, all the way down", a
     prefs: { upstream: 'api', path: '/prefs', query: { user: '${user.id}' }, onError: 'default', default: { theme: 'light' } },
   });
   const upstream = fakeUpstream();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch });
   await settle();
   upstream.call('/me').fail(new TypeError('fetch failed'));
   assert.deepEqual(outcome(await running), {
@@ -129,7 +130,7 @@ test('a step reading a defaulted step runs, with the default', async () => {
     recs: { upstream: 'api', path: '/recs/${user.id}' },
   });
   const upstream = fakeUpstream();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch });
   await settle();
   upstream.call('/me').answer(500);
   await settle();

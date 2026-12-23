@@ -447,6 +447,177 @@
           "respond": {
             "description": "The response, with $path references to the steps' results."
           },
+          "versions": {
+            "description": "Ways to answer, by app version: the first whose range matches answers.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "range": {
+                  "description": "The app versions this answers, in npm's syntax, such as \">=4.2.0\" or \"4.x || 5.x\".",
+                  "type": "string"
+                },
+                "steps": {
+                  "description": "The upstream calls, by name. A step runs after the steps its ${...} references name.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "upstream": {
+                        "description": "The name of an upstream to call.",
+                        "type": "string"
+                      },
+                      "path": {
+                        "description": "Added to the upstream's baseUrl. May use ${...} references.",
+                        "type": "string",
+                        "pattern": "^/"
+                      },
+                      "method": {
+                        "enum": [
+                          "GET",
+                          "POST",
+                          "PUT",
+                          "PATCH",
+                          "DELETE",
+                          "HEAD"
+                        ],
+                        "default": "GET"
+                      },
+                      "query": {
+                        "description": "Query values. Strings may use ${...} references.",
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      "headers": {
+                        "description": "Headers to send. Values may use ${...} references, or be { secret: NAME }.",
+                        "type": "object",
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "secret": {
+                                  "description": "The secret's name, as set with wrangler secret put.",
+                                  "type": "string",
+                                  "pattern": "^[A-Z][A-Z0-9_]*$"
+                                }
+                              },
+                              "required": [
+                                "secret"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+                          "not": {
+                            "enum": [
+                              "connection",
+                              "keep-alive",
+                              "te",
+                              "trailer",
+                              "transfer-encoding",
+                              "upgrade",
+                              "proxy-authorization",
+                              "proxy-authenticate",
+                              "host",
+                              "content-length"
+                            ]
+                          }
+                        }
+                      },
+                      "body": {
+                        "description": "Sent as JSON. Not allowed with GET or HEAD."
+                      },
+                      "onError": {
+                        "description": "What happens when the step fails: fail the route, omit the step, use default, or give null and report it as partial.",
+                        "enum": [
+                          "fail",
+                          "omit",
+                          "default",
+                          "partial"
+                        ],
+                        "default": "fail"
+                      },
+                      "default": {
+                        "description": "The step's value when it fails, with onError: default."
+                      },
+                      "timeout": {
+                        "description": "How long each attempt may take.",
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "Milliseconds."
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^(\\d+)(?:\\.(\\d+))?(ms|s|m|h)$",
+                            "description": "Such as \"800ms\", \"2s\", \"1.5s\", \"1m\" or \"1h\"."
+                          }
+                        ]
+                      },
+                      "retry": {
+                        "description": "Extra attempts after the first, for GET and HEAD only.",
+                        "type": "object",
+                        "properties": {
+                          "attempts": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 5,
+                            "default": 0
+                          }
+                        },
+                        "additionalProperties": false,
+                        "default": {
+                          "attempts": 0
+                        }
+                      }
+                    },
+                    "required": [
+                      "upstream",
+                      "path"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minProperties": 1,
+                  "maxProperties": 20,
+                  "propertyNames": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                    "not": {
+                      "enum": [
+                        "request",
+                        "env",
+                        "total"
+                      ]
+                    }
+                  }
+                },
+                "respond": {
+                  "description": "The response, with $path references to the steps' results."
+                }
+              },
+              "required": [
+                "range",
+                "steps",
+                "respond"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1
+          },
           "timeout": {
             "description": "How long the whole request may take, 10s unless set.",
             "anyOf": [
@@ -464,11 +635,32 @@
           }
         },
         "required": [
-          "path",
-          "steps",
-          "respond"
+          "path"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "steps",
+              "respond"
+            ],
+            "properties": {
+              "steps": true,
+              "respond": true,
+              "versions": false
+            }
+          },
+          {
+            "required": [
+              "versions"
+            ],
+            "properties": {
+              "versions": true,
+              "steps": false,
+              "respond": false
+            }
+          }
+        ]
       },
       "minItems": 1
     },
@@ -493,6 +685,35 @@
         }
       },
       "minItems": 1
+    },
+    "versionHeader": {
+      "description": "The header the app sends its version in, x-app-version unless set.",
+      "type": "string",
+      "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+      "not": {
+        "enum": [
+          "connection",
+          "keep-alive",
+          "te",
+          "trailer",
+          "transfer-encoding",
+          "upgrade",
+          "proxy-authorization",
+          "proxy-authenticate",
+          "host"
+        ]
+      }
+    },
+    "missingVersion": {
+      "description": "When the version header is missing or isn't a version: reject with 400, or use defaultVersion. reject unless set.",
+      "enum": [
+        "reject",
+        "default"
+      ]
+    },
+    "defaultVersion": {
+      "description": "The version used when the header is missing, with missingVersion: default.",
+      "type": "string"
     }
   },
   "required": [

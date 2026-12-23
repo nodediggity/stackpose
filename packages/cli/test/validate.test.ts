@@ -27,6 +27,24 @@ routes:
   assert.equal(ran.code, 0);
 });
 
+test("the summary counts every version's steps", async () => {
+  const config = `version: 1
+upstreams:
+  a: { baseUrl: https://a.example.com }
+routes:
+  - path: /home
+    versions:
+      - range: ">=4.2"
+        steps: { x: { upstream: a, path: /x }, y: { upstream: a, path: /y } }
+        respond: $x
+      - range: "<4.2"
+        steps: { x: { upstream: a, path: /old } }
+        respond: $x
+`;
+  const ran = await run(['validate'], { 'stackpose.yaml': config });
+  assert.equal(ran.stdout, '✓ stackpose.yaml is valid (1 route, 3 steps, 1 upstream)\n');
+});
+
 test('every problem is listed in file order with file:line:col, and exits 1', async () => {
   const config = `version: 1
 upstreams:

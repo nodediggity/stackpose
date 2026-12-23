@@ -1,4 +1,7 @@
-import type { Method, Route } from './config.ts';
+import type { Method, RouteSteps } from './config.ts';
+
+/** A route's steps, with the route's path and method, which templates can read. */
+type Checked = RouteSteps & { readonly path: string; readonly method: Method };
 import type { Path, Problem } from './problems.ts';
 import type { Json } from './schema.ts';
 import { functionIn, shapingFunctions, type ShapingFunction } from './shape.ts';
@@ -26,7 +29,7 @@ export function checkUpstreamTemplates(
   }
 }
 
-export function checkRouteTemplates(route: Route, forwarded: readonly string[], at: Path, problems: Problem[]): void {
+export function checkRouteTemplates(route: Checked, forwarded: readonly string[], at: Path, problems: Problem[]): void {
   const outside: Place = { steps: Object.keys(route.steps), route, env: false, forwarded };
   const inHeaders: Place = { ...outside, env: true };
   for (const [name, step] of Object.entries(route.steps)) {
@@ -47,7 +50,7 @@ export function checkRouteTemplates(route: Route, forwarded: readonly string[], 
 const dollarKeys = 'keys starting with $ are kept for $map and the functions; write $$ for a literal $';
 const knownDollarKeys = ['$map', ...Object.keys(shapingFunctions)];
 
-function checkRespond(node: Json, at: Path, route: Route, inItem: boolean, problems: Problem[]): void {
+function checkRespond(node: Json, at: Path, route: Checked, inItem: boolean, problems: Problem[]): void {
   if (typeof node === 'string') {
     const problem = checkRespondText(node, route, inItem);
     if (problem) problems.push({ path: at, ...problem });
@@ -71,7 +74,7 @@ function checkDollarKey(key: string): Omit<Problem, 'path'> {
 
 type RespondMap = { readonly [key: string]: Json };
 
-function checkFunction(name: ShapingFunction, map: RespondMap, at: Path, route: Route, inItem: boolean, problems: Problem[]): void {
+function checkFunction(name: ShapingFunction, map: RespondMap, at: Path, route: Checked, inItem: boolean, problems: Problem[]): void {
   const extra = shapingFunctions[name];
   for (const key of Object.keys(map)) {
     if (key === name || extra.includes(key)) continue;
@@ -106,7 +109,7 @@ function checkWhere(where: Json | undefined, at: Path, problems: Problem[]): voi
   }
 }
 
-function checkMap(map: RespondMap, at: Path, route: Route, inItem: boolean, problems: Problem[]): void {
+function checkMap(map: RespondMap, at: Path, route: Checked, inItem: boolean, problems: Problem[]): void {
   for (const key of Object.keys(map)) {
     if (key !== '$map' && key !== 'to') problems.push({ path: [...at, key], message: 'is not a known key', hint: 'a $map takes only $map and to' });
   }
@@ -121,7 +124,7 @@ function checkMap(map: RespondMap, at: Path, route: Route, inItem: boolean, prob
   else checkRespond(map.to, [...at, 'to'], route, true, problems);
 }
 
-function checkRespondText(text: string, route: Route, inItem: boolean): Found {
+function checkRespondText(text: string, route: Checked, inItem: boolean): Found {
   if (text.startsWith('$$')) return undefined;
   if (text.includes('${')) return { message: "can't use ${...}", hint: 'respond reads $paths such as $user.name; ${...} is for requests' };
   if (!text.startsWith('$')) return undefined;
@@ -137,7 +140,7 @@ function malformed(text: string): Found {
   return { message: `${text} is not a valid reference`, hint: 'write names joined by dots, with [n] for a list item, as in $feed.items[0].id' };
 }
 
-function checkRespondReference(reference: Reference, shown: string, route: Route): Found {
+function checkRespondReference(reference: Reference, shown: string, route: Checked): Found {
   if (reference.root === 'env') return { message: `${shown} can't be read in respond`, hint: 'the response goes to the app, so it never carries secrets' };
   if (reference.root !== 'request') return checkStep(reference, shown, { steps: Object.keys(route.steps) });
   const [part, ...rest] = reference.path;

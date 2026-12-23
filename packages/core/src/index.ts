@@ -8,7 +8,10 @@ export {
   type ConfigResult,
   type ErrorPolicy,
   type Method,
+  stepSets,
   type Route,
+  type RouteSteps,
+  type RouteVersion,
   type Step,
   type Upstream,
 } from './config.ts';
@@ -21,7 +24,7 @@ export { parseTemplate, type Reference, type Template, type TemplateResult } fro
 export { renderJson, renderPath, renderText, type Rendered, type Values } from './render.ts';
 export { stepRequest, type Credentials, type StepRequest } from './request.ts';
 export { readResponse, type RouteError, type RouteErrorCode, type StepError, type StepErrorCode, type StepRead } from './response.ts';
-export { defaultRouteTimeout, defaultStepTimeout, platformClock, retryBackoff, runRoute, runSteps, type Clock, type Fetch, type PartialStep, type RouteFailure, type RouteInput, type RouteRun, type RunOptions, type StepFailure, type StepReport, type StepsRun } from './run.ts';
+export { defaultRouteTimeout, defaultStepTimeout, platformClock, retryBackoff, runRoute, runSteps, type Clock, type Fetch, type PartialStep, type RouteFailure, type RouteInput, type RouteRun, type RunnableRoute, type RunOptions, type StepFailure, type StepReport, type StepsRun } from './run.ts';
 export { routeTable, type RouteMatch, type RouteTable } from './routes.ts';
 export { shape } from './shape.ts';
 export { closest } from './suggest.ts';

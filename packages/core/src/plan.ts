@@ -1,14 +1,14 @@
-import type { Route, Step } from './config.ts';
+import type { RouteSteps, Step } from './config.ts';
 import type { Json } from './schema.ts';
 import { parseTemplate } from './template.ts';
 
 export type Dependencies = { readonly [step: string]: readonly string[] };
 
 /** Validated routes are frozen, so what they read never changes and is worked out once. */
-const workedOut = new WeakMap<Route, Dependencies>();
+const workedOut = new WeakMap<RouteSteps, Dependencies>();
 
 /** The steps each step reads, in the order the route writes them. Reads a validated route. */
-export function dependencies(route: Route): Dependencies {
+export function dependencies(route: RouteSteps): Dependencies {
   const known = workedOut.get(route);
   if (known !== undefined) return known;
   const names = Object.keys(route.steps);
@@ -47,7 +47,7 @@ function* roots(text: string): Generator<string> {
  * The loops among a route's steps, one for each group of steps that read each other,
  * each starting and ending at the group's first step in written order.
  */
-export function loops(route: Route): readonly (readonly string[])[] {
+export function loops(route: RouteSteps): readonly (readonly string[])[] {
   const reads = dependencies(route);
   const found: string[][] = [];
   const inLoop = new Set<string>();

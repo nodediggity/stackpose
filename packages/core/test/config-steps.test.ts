@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validateConfig, type Step } from '@stackpose/core';
-import { minimal, problemsOf } from './fixtures.ts';
+import { minimal, problemsOf, routeOf } from './fixtures.ts';
 
 const step = { upstream: 'api', path: '/me' };
 
@@ -20,7 +20,7 @@ function withStep(changes: Record<string, unknown>): Record<string, unknown> {
 function acceptedStep(changes: Record<string, unknown>): Step {
   const result = validateConfig(withStep(changes));
   assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.problems));
-  const read = result.config.routes[0]?.steps.user;
+  const read = routeOf(result.config).steps.user;
   assert.ok(read);
   return read;
 }
