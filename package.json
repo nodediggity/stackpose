@@ -8,7 +8,8 @@
   "scripts": {
     "build": "tsc -b",
     "test": "tsc -b && node --conditions=@stackpose/source --test --test-timeout=5000 \"packages/*/test/**/*.test.ts\" \"test/**/*.test.ts\"",
-    "schema": "node --conditions=@stackpose/source scripts/write-schema.ts"
+    "schema": "node --conditions=@stackpose/source scripts/write-schema.ts",
+    "check:starter": "node scripts/check-starter.ts"
   },
   "devDependencies": {
     "@types/node": "22.20.8",
