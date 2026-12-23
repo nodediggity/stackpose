@@ -197,8 +197,17 @@ export function openApi(config: Config, options: OpenApiOptions = {}): OpenApiRe
   }
   const schemes: { [name: string]: JsonSchema } = {};
   const paths: { [path: string]: { [method: string]: JsonSchema } } = {};
-  for (const route of config.routes) {
-    const operation = operationFor(config, route, appVersion, schemes);
+  // Ids are given in the config's order, before any route is left out, so a route keeps its id for every app version.
+  const used = new Set<string>();
+  const ids = config.routes.map((route) => {
+    const base = operationId(route);
+    let id = base;
+    for (let count = 2; used.has(id); count++) id = `${base}${count}`;
+    used.add(id);
+    return id;
+  });
+  for (const [index, route] of config.routes.entries()) {
+    const operation = operationFor(config, route, ids[index]!, appVersion, schemes);
     if (operation === undefined) continue;
     const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
     paths[path] = { ...paths[path], [route.method.toLowerCase()]: operation };
@@ -226,7 +235,7 @@ export function openApi(config: Config, options: OpenApiOptions = {}): OpenApiRe
   };
 }
 
-function operationFor(config: Config, route: Route, appVersion: Version | undefined, schemes: { [name: string]: JsonSchema }): JsonSchema | undefined {
+function operationFor(config: Config, route: Route, id: string, appVersion: Version | undefined, schemes: { [name: string]: JsonSchema }): JsonSchema | undefined {
   let sets: readonly (RouteSteps & { readonly range?: string })[] = route.versions ?? [route];
   if (route.versions !== undefined && appVersion !== undefined) {
     const answering = route.versions.find((version) => {
@@ -286,7 +295,7 @@ function operationFor(config: Config, route: Route, appVersion: Version | undefi
   answer.content = { 'application/json': content };
 
   return {
-    operationId: operationId(route),
+    operationId: id,
     ...(parameters.length > 0 ? { parameters } : {}),
     ...(body ? { requestBody: { required: true, content: { 'application/json': { schema: {} } } } } : {}),
     responses: { '200': answer, '4XX': { $ref: '#/components/responses/Error' }, '5XX': { $ref: '#/components/responses/Error' } },

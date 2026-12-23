@@ -203,3 +203,26 @@ test('an auth header is never also a header parameter, nor is the version header
   assert.deepEqual(doc.paths['/a'].get.parameters, undefined);
   assert.deepEqual(doc.paths['/v'].get.parameters, [{ name: 'x-app-version', in: 'header', required: true, schema: { type: 'string' } }]);
 });
+
+test('operation ids stay unique when two paths give the same words', () => {
+  const doc = documentOf({
+    routes: [
+      { path: '/order-history', steps: { me }, respond: 'x' },
+      { path: '/order/history', steps: { me }, respond: 'x' },
+      { path: '/order_history', steps: { me }, respond: 'x' },
+    ],
+  });
+  assert.equal(doc.paths['/order-history'].get.operationId, 'getOrderHistory');
+  assert.equal(doc.paths['/order/history'].get.operationId, 'getOrderHistory2');
+  assert.equal(doc.paths['/order_history'].get.operationId, 'getOrderHistory3');
+  const digits = documentOf({
+    routes: [
+      { path: '/a-b', steps: { me }, respond: 'x' },
+      { path: '/a/b', steps: { me }, respond: 'x' },
+      { path: '/a-b2', steps: { me }, respond: 'x' },
+    ],
+  });
+  assert.deepEqual(['/a-b', '/a/b', '/a-b2'].map((path) => digits.paths[path].get.operationId), ['getAB', 'getAB2', 'getAB22']);
+  const later = { routes: [{ path: '/a-b', versions: [{ range: '>=6', steps: { me }, respond: 'x' }] }, { path: '/a/b', steps: { me }, respond: 'x' }] };
+  assert.equal(documentOf(later, { appVersion: '5.0.0' }).paths['/a/b'].get.operationId, 'getAB2');
+});
