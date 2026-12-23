@@ -23,3 +23,4 @@ export { readResponse, type RouteError, type RouteErrorCode, type StepError, typ
 export { defaultRouteTimeout, defaultStepTimeout, platformClock, retryBackoff, runRoute, runSteps, type Clock, type Fetch, type PartialStep, type RouteFailure, type RouteInput, type RouteRun, type RunOptions, type StepFailure, type StepReport, type StepsRun } from './run.ts';
 export { routeTable, type RouteMatch, type RouteTable } from './routes.ts';
 export { shape } from './shape.ts';
+export { closest } from './suggest.ts';
