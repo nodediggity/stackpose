@@ -104,8 +104,14 @@ test('a body is any JSON value, but not with GET or HEAD', () => {
 
 test('an unknown key in a step is a problem', () => {
   assert.deepEqual(problemsOf(withStep({ upstrem: 'api' })), [
-    { path: at('upstrem'), message: 'is not a known key', hint: 'expected one of upstream, path, method, query, headers, body, onError, default, timeout, retry' },
+    { path: at('upstrem'), message: 'is not a known key', hint: 'expected one of upstream, path, method, query, headers, body, parse, onError, default, timeout, retry' },
   ]);
+});
+
+test('parse is json or text, and defaults to json', () => {
+  assert.equal(acceptedStep({}).parse, 'json');
+  assert.equal(acceptedStep({ parse: 'text' }).parse, 'text');
+  assert.deepEqual(problemsOf(withStep({ parse: 'html' })), [{ path: at('parse'), message: 'must be one of json, text' }]);
 });
 
 test('onError is fail, omit, default or partial, and defaults to fail', () => {

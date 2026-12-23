@@ -63,6 +63,11 @@ export const errorPolicies = ['fail', 'omit', 'default', 'partial'] as const;
 
 export type ErrorPolicy = (typeof errorPolicies)[number];
 
+/** How a step reads its upstream's answer. */
+export const parseModes = ['json', 'text'] as const;
+
+export type ParseMode = (typeof parseModes)[number];
+
 export type Step = {
   readonly upstream: string;
   readonly path: string;
@@ -70,6 +75,8 @@ export type Step = {
   readonly query?: { readonly [name: string]: string | number | boolean };
   readonly headers?: { readonly [name: string]: string | Secret };
   readonly body?: Json;
+  /** How the answer is read: as JSON, or as text. */
+  readonly parse: ParseMode;
   readonly onError: ErrorPolicy;
   /** The step's value when it fails, with `onError: default`. */
   readonly default?: Json;
@@ -386,6 +393,7 @@ function step(declaredUpstreams: readonly string[]) {
       query: optional(describe(record(scalar()), 'Query values. Strings may use ${...} references.')),
       headers: optional(headers),
       body: optional(describe(json(), 'Sent as JSON. Not allowed with GET or HEAD.')),
+      parse: withDefault(describe(oneOf(parseModes), "How the answer is read: json (whatever its content type) or text."), 'json'),
       onError: withDefault(describe(oneOf(errorPolicies), 'What happens when the step fails: fail the route, omit the step, use default, or give null and report it as partial.'), 'fail'),
       default: optional(describe(json(), 'The step\'s value when it fails, with onError: default.')),
       timeout: optional(describe(duration(), 'How long each attempt may take.')),
