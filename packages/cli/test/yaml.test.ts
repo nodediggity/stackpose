@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseYaml } from '../src/yaml.ts';
 
+function valueOf(text: string): unknown {
+  const result = parseYaml(text);
+  assert.ok(result.ok, 'expected a value');
+  return result.value;
+}
+
 function problems(text: string) {
   const result = parseYaml(text);
   assert.equal(result.ok, false, 'expected problems');
@@ -9,20 +15,19 @@ function problems(text: string) {
 }
 
 test('valid YAML gives its plain value', () => {
-  const result = parseYaml('version: 1\nupstreams:\n  api: { baseUrl: "https://api.example.com" }\nlist: [1, two]\n');
-  assert.deepEqual(result, {
-    ok: true,
-    value: { version: 1, upstreams: { api: { baseUrl: 'https://api.example.com' } }, list: [1, 'two'] },
+  assert.deepEqual(valueOf('version: 1\nupstreams:\n  api: { baseUrl: "https://api.example.com" }\nlist: [1, two]\n'), {
+    version: 1,
+    upstreams: { api: { baseUrl: 'https://api.example.com' } },
+    list: [1, 'two'],
   });
 });
 
 test('YAML 1.2: no, on and dates stay strings', () => {
-  const result = parseYaml('a: no\nb: on\nc: 2026-12-23\nd: true\n');
-  assert.deepEqual(result, { ok: true, value: { a: 'no', b: 'on', c: '2026-12-23', d: true } });
+  assert.deepEqual(valueOf('a: no\nb: on\nc: 2026-12-23\nd: true\n'), { a: 'no', b: 'on', c: '2026-12-23', d: true });
 });
 
 test('an empty file gives null, for the core to refuse', () => {
-  assert.deepEqual(parseYaml(''), { ok: true, value: null });
+  assert.deepEqual(valueOf(''), null);
 });
 
 test('a duplicate key is a problem at the second one', () => {
@@ -42,7 +47,7 @@ test('anchors and aliases are problems', () => {
 
 test('a merge key is a problem, and a quoted "<<" is an ordinary key', () => {
   assert.deepEqual(problems('a:\n  <<: { x: 1 }\n'), ["2:3 merge keys (<<) aren't allowed"]);
-  assert.deepEqual(parseYaml('"<<": 1\n'), { ok: true, value: { '<<': 1 } });
+  assert.deepEqual(valueOf('"<<": 1\n'), { '<<': 1 });
 });
 
 test('tags are problems, custom or built in', () => {
