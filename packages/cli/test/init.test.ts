@@ -40,7 +40,7 @@ test('init makes a project in a new folder, naming it after the folder', async (
 
 test('the files are the template, with only the name and versions filled in', async () => {
   const ran = await run(['init', 'api']);
-  for (const [from, to] of [['stackpose.yaml', 'stackpose.yaml'], ['_gitignore', '.gitignore'], ['_github/workflows/deploy.yml', '.github/workflows/deploy.yml'], ['src/worker.ts', 'src/worker.ts']]) {
+  for (const [from, to] of [['stackpose.yaml', 'stackpose.yaml'], ['_gitignore', '.gitignore'], ['src/worker.ts', 'src/worker.ts']]) {
     assert.equal(await readFile(join(ran.dir, 'api', to!), 'utf8'), await readFile(new URL(from!, template), 'utf8'), to);
   }
   const pkg = await readFile(join(ran.dir, 'api/package.json'), 'utf8');
@@ -132,4 +132,16 @@ test("a file in the way of a folder, or a folder that can't be written, exits 2"
   } finally {
     await chmod(join(dir, 'locked'), 0o755);
   }
+});
+
+test("the workflow checks with the Action released with the CLI, and deploys only from main", async () => {
+  const ran = await run(['init', 'api']);
+  const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+  const workflow = await readFile(join(ran.dir, 'api/.github/workflows/deploy.yml'), 'utf8');
+  const written = await readFile(new URL('_github/workflows/deploy.yml', template), 'utf8');
+  assert.equal(workflow, written.replaceAll('__VERSION__', version));
+  assert.equal(workflow.match(/uses: nodediggity\/stackpose\/action@[^\s]+/g)?.join(), `uses: nodediggity/stackpose/action@v${version}`);
+  assert.doesNotMatch(workflow, /__NAME__|__VERSION__/);
+  assert.doesNotMatch(workflow, /npx stackpose validate|wrangler deploy --dry-run/);
+  assert.match(workflow, /cloudflare\/wrangler-action@[0-9a-f]{40} # v4\.1\.3/);
 });
