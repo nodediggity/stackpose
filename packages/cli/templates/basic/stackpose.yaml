@@ -16,6 +16,15 @@ upstreams:
     timeout: 3s
 
 routes:
+  # When a release needs a different answer, give a route versions in place of steps
+  # and respond. The app sends x-app-version, and the first range that matches answers:
+  #   versions:
+  #     - range: ">=2.0"
+  #       steps: { ... }
+  #       respond: { ... }
+  #     - range: "<2.0"
+  #       steps: { ... }
+  #       respond: { ... }
   # One call from the app replaces three upstream calls, and the response only
   # carries the fields the screen actually renders.
   - path: /users/:id/overview
