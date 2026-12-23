@@ -455,6 +455,9 @@
           "respond": {
             "description": "The response, with $path references to the steps' results."
           },
+          "example": {
+            "description": "An answer this gives, which fills in the types respond can't know in the OpenAPI document."
+          },
           "versions": {
             "description": "Ways to answer, by app version: the first whose range matches answers.",
             "type": "array",
@@ -623,6 +626,9 @@
                 },
                 "respond": {
                   "description": "The response, with $path references to the steps' results."
+                },
+                "example": {
+                  "description": "An answer this gives, which fills in the types respond can't know in the OpenAPI document."
                 }
               },
               "required": [
@@ -720,7 +726,8 @@
             "properties": {
               "versions": true,
               "steps": false,
-              "respond": false
+              "respond": false,
+              "example": false
             }
           }
         ]

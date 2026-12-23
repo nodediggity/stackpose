@@ -49,7 +49,7 @@ test('each version needs a range, steps and respond, and takes nothing else', ()
     { path: at('versions', 0, 'respond'), message: 'is required' },
   ]);
   assert.deepEqual(problemsOf(versioned([{ ...v42, timeout: '1s' }])), [
-    { path: at('versions', 0, 'timeout'), message: 'is not a known key', hint: 'expected one of range, steps, respond' },
+    { path: at('versions', 0, 'timeout'), message: 'is not a known key', hint: 'expected one of range, steps, respond, example' },
   ]);
   assert.deepEqual(problemsOf(versioned([{ ...v42, range: '1.2.3 - 2.0.0' }])), [
     { path: at('versions', 0, 'range'), message: "can't be a hyphen range", hint: 'write ">=1.2.3 <=2.0.0" instead' },
