@@ -1,5 +1,6 @@
 import { parseArguments } from './arguments.ts';
 import { buildFile, validateFile } from './config-file.ts';
+import { dev, nodeSystem, type System } from './dev.ts';
 import { init } from './init.ts';
 import { exit, type Io } from './io.ts';
 import { version } from './version.ts';
@@ -13,13 +14,15 @@ Usage:
   stackpose validate [file]               Check a config (default: stackpose.yaml)
   stackpose build [file] [--out <path>]   Check a config and write it as JSON for the Worker
                                           (default: .stackpose/config.json beside the config)
+  stackpose dev [file] [-- <wrangler args>]
+                                          Build, run wrangler dev, and rebuild on each save
   stackpose help                          Show this help
   stackpose --version                     Show the version
 
 Exit codes: 0 valid or built, 1 the config has problems, 2 the command couldn't run.
 `;
 
-export async function main(args: readonly string[], io: Io): Promise<number> {
+export async function main(args: readonly string[], io: Io, system: System = nodeSystem): Promise<number> {
   const command = parseArguments(args);
   switch (command.kind) {
     case 'help':
@@ -34,5 +37,6 @@ export async function main(args: readonly string[], io: Io): Promise<number> {
   }
   if (command.kind === 'init') return init(command.dir, io);
   if (command.kind === 'build') return buildFile(command.file, command.out, io);
+  if (command.kind === 'dev') return dev(command.file, command.wrangler, io, system);
   return validateFile(command.file, io);
 }

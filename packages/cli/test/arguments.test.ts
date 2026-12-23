@@ -21,7 +21,8 @@ test('the help lists the commands there are', () => {
   assert.match(help, /\n  stackpose build \[file\] \[--out <path>\] /);
   assert.match(help, /\n  stackpose --version /);
   assert.match(help, /\n  stackpose init \[folder\] /);
-  assert.doesNotMatch(help, /dev|deploy/);
+  assert.match(help, /\n  stackpose dev \[file\] \[-- <wrangler args>\]\n/);
+  assert.doesNotMatch(help, /deploy/);
 });
 
 test('--version and -v print the CLI version', async () => {

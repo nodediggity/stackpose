@@ -4,12 +4,13 @@ export type Command =
   | { readonly kind: 'help' }
   | { readonly kind: 'version' }
   | { readonly kind: 'init'; readonly dir: string }
+  | { readonly kind: 'dev'; readonly file: string; readonly wrangler: readonly string[] }
   | { readonly kind: 'validate'; readonly file: string }
   | { readonly kind: 'build'; readonly file: string; readonly out?: string }
   | { readonly kind: 'wrong'; readonly message: string };
 
-const commands = ['init', 'validate', 'build', 'help'] as const;
-const flags: { readonly [command: string]: readonly string[] } = { init: [], validate: [], build: ['--out'] };
+const commands = ['init', 'validate', 'build', 'dev', 'help'] as const;
+const flags: { readonly [command: string]: readonly string[] } = { init: [], validate: [], build: ['--out'], dev: [] };
 const defaultFile = 'stackpose.yaml';
 
 /** Reads the command line, refusing anything it doesn't know. */
@@ -19,15 +20,20 @@ export function parseArguments(args: readonly string[]): Command {
   if (first === undefined || first === 'help') return rest.length === 0 ? { kind: 'help' } : unexpected(rest[0]!);
   if (first === '--version' || first === '-v') return rest.length === 0 ? { kind: 'version' } : unexpected(rest[0]!);
   if (first.startsWith('-')) return unknownFlag(first, []);
-  if (first !== 'init' && first !== 'validate' && first !== 'build') {
+  if (first !== 'init' && first !== 'validate' && first !== 'build' && first !== 'dev') {
     return wrong(`unknown command "${first}"`, closest(first, commands));
   }
 
   const known = flags[first]!;
   const files: string[] = [];
   let out: string | undefined;
+  let wrangler: readonly string[] = [];
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i]!;
+    if (arg === '--' && first === 'dev') {
+      wrangler = rest.slice(i + 1);
+      break;
+    }
     if (!arg.startsWith('-')) {
       files.push(arg);
       continue;
@@ -43,6 +49,7 @@ export function parseArguments(args: readonly string[]): Command {
   if (first === 'init') return { kind: 'init', dir: files[0] ?? '.' };
   const file = files[0] ?? defaultFile;
   if (first === 'validate') return { kind: 'validate', file };
+  if (first === 'dev') return { kind: 'dev', file, wrangler };
   return out === undefined ? { kind: 'build', file } : { kind: 'build', file, out };
 }
 
