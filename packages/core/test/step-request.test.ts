@@ -133,3 +133,10 @@ test("a secret that isn't text, or only comes from Object's prototype, isn't set
   const env = Object.create({ T: 'inherited' }) as object;
   assert.equal(stepRequest(prototyped.config, prototyped.step, { ...values, env }).ok, false);
 });
+
+test('a text step sends accept: */*, and an accept the upstream or step writes still wins', () => {
+  assert.equal(built({ path: '/x', parse: 'text' }).headers.accept, '*/*');
+  assert.equal(built({ path: '/x', parse: 'text' }, { headers: { Accept: 'text/html' } }).headers.accept, 'text/html');
+  assert.equal(built({ path: '/x', parse: 'text', headers: { accept: 'text/csv' } }).headers.accept, 'text/csv');
+  assert.equal(built({ path: '/x' }).headers.accept, 'application/json');
+});

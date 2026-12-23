@@ -11,6 +11,8 @@ import { parseTemplate, readReference, type Reference } from './template.ts';
 /** What a template may read where it is written. A part left out can't be read there. */
 type Place = {
   readonly steps?: readonly string[];
+  /** The steps read as text, which have no fields. */
+  readonly text?: readonly string[];
   readonly route?: { readonly path: string; readonly method: Method };
   readonly env: boolean;
   readonly forwarded: readonly string[];
@@ -30,7 +32,7 @@ export function checkUpstreamTemplates(
 }
 
 export function checkRouteTemplates(route: Checked, forwarded: readonly string[], at: Path, problems: Problem[]): void {
-  const outside: Place = { steps: Object.keys(route.steps), route, env: false, forwarded };
+  const outside: Place = { steps: Object.keys(route.steps), text: textSteps(route), route, env: false, forwarded };
   const inHeaders: Place = { ...outside, env: true };
   for (const [name, step] of Object.entries(route.steps)) {
     const stepAt = [...at, 'steps', name];
@@ -45,6 +47,10 @@ export function checkRouteTemplates(route: Checked, forwarded: readonly string[]
     if (step.body !== undefined) checkJson(step.body, [...stepAt, 'body'], outside, problems);
   }
   checkRespond(route.respond, [...at, 'respond'], route, false, problems);
+}
+
+function textSteps(route: Checked): string[] {
+  return Object.entries(route.steps).flatMap(([name, step]) => (step.parse === 'text' ? [name] : []));
 }
 
 const dollarKeys = 'keys starting with $ are kept for $map and the functions; write $$ for a literal $';
@@ -142,7 +148,7 @@ function malformed(text: string): Found {
 
 function checkRespondReference(reference: Reference, shown: string, route: Checked): Found {
   if (reference.root === 'env') return { message: `${shown} can't be read in respond`, hint: 'the response goes to the app, so it never carries secrets' };
-  if (reference.root !== 'request') return checkStep(reference, shown, { steps: Object.keys(route.steps) });
+  if (reference.root !== 'request') return checkStep(reference, shown, { steps: Object.keys(route.steps), text: textSteps(route) }, `$${reference.root}`);
   const [part, ...rest] = reference.path;
   const parts = 'expected request.params or request.query';
   if (part === undefined) return { message: `${shown} must name a part of the request`, hint: parts };
@@ -196,9 +202,12 @@ const notInUpstream = (shown: string): Found => ({
   hint: "they apply to every route, so they read only env and request.headers; use a step's headers for the rest",
 });
 
-function checkStep(reference: Reference, shown: string, place: Pick<Place, 'steps'>): Found {
+function checkStep(reference: Reference, shown: string, place: Pick<Place, 'steps' | 'text'>, whole = `\${${reference.root}}`): Found {
   if (place.steps === undefined) return notInUpstream(shown);
-  if (place.steps.includes(reference.root)) return undefined;
+  if (place.steps.includes(reference.root)) {
+    if (reference.path.length === 0 || !place.text?.includes(reference.root)) return undefined;
+    return { message: `${shown} reads a field of ${reference.root}, which is read as text`, hint: `read the whole step as ${whole}, or remove parse: text` };
+  }
   const suggestion = closest(reference.root, place.steps);
   return {
     message: `${shown} refers to unknown step "${reference.root}"`,

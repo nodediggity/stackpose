@@ -69,7 +69,7 @@ export function stepRequest(config: Config, step: Step, values: Values, credenti
   }
   if (auth.value?.in === 'query') url.searchParams.set(auth.value.name, auth.value.text);
 
-  const headers: { [name: string]: string } = { accept: 'application/json' };
+  const headers: { [name: string]: string } = { accept: step.parse === 'text' ? '*/*' : 'application/json' };
   for (const [where, written] of [['upstream headers', upstream.headers], ['headers', step.headers]] as const) {
     for (const [name, value] of Object.entries(written ?? {})) {
       const text = typeof value === 'string' ? renderText(value, values) : secretOf(value.secret, values);
