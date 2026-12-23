@@ -4,13 +4,14 @@ import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { runSteps, validateConfig } from '@stackpose/core';
 import { fakeUpstream, outcome, routeConfig, settle } from './fake-upstream.ts';
+import { routeOf } from './fixtures.ts';
 
 const input = { request: { params: {}, query: {}, headers: {} }, env: { KEY: 'k1' } };
 
 test('each call asks fetch not to follow redirects', async () => {
   const config = routeConfig({ user: { upstream: 'api', path: '/me' } });
   const upstream = fakeUpstream();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch });
   await settle();
   assert.equal(upstream.call('/me').init.redirect, 'manual');
   upstream.call('/me').answer(302);
@@ -36,7 +37,7 @@ test("with the platform's fetch, a redirect fails the step and its target is nev
     routes: [{ path: '/home', steps: { user: { upstream: 'api', path: '/me' } }, respond: '$user' }],
   });
   assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.problems));
-  const run = await runSteps(result.config, result.config.routes[0]!, input, { fetch });
+  const run = await runSteps(result.config, routeOf(result.config), input, { fetch });
   assert.equal(run.ok, false);
   assert.deepEqual(reached, ['/me k1']);
 });

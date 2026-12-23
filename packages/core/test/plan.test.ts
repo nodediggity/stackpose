@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dependencies, validateConfig, type Route } from '@stackpose/core';
+import { dependencies, validateConfig, type RouteSteps } from '@stackpose/core';
+import { routeOf } from './fixtures.ts';
 
-function route(steps: Record<string, unknown>, respond: unknown = { ok: true }): Route {
+function route(steps: Record<string, unknown>, respond: unknown = { ok: true }): RouteSteps {
   const result = validateConfig({
     version: 1,
     forwardHeaders: ['authorization'],
@@ -10,9 +11,7 @@ function route(steps: Record<string, unknown>, respond: unknown = { ok: true }):
     routes: [{ path: '/things/:id', method: 'POST', steps, respond }],
   });
   assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.problems));
-  const [first] = result.config.routes;
-  assert.ok(first);
-  return first;
+  return routeOf(result.config);
 }
 
 test("a step depends on the steps its path, query, headers and body read", () => {

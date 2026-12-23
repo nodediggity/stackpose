@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { stepRequest, validateConfig, type Config, type Step } from '@stackpose/core';
+import { routeOf } from './fixtures.ts';
 
 function setup(step: Record<string, unknown>, upstream: Record<string, unknown> = {}): { config: Config; step: Step } {
   const result = validateConfig({
@@ -10,7 +11,7 @@ function setup(step: Record<string, unknown>, upstream: Record<string, unknown> 
     routes: [{ path: '/things/:id', method: 'POST', steps: { user: { upstream: 'api', path: '/me' }, thing: { upstream: 'api', ...step } }, respond: null }],
   });
   assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.problems));
-  const thing = result.config.routes[0]?.steps.thing;
+  const thing = routeOf(result.config).steps.thing;
   assert.ok(thing);
   return { config: result.config, step: thing };
 }

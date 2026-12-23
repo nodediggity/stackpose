@@ -27,6 +27,14 @@ const full = {
       },
       respond: { name: '$user.name', recs: { $map: '$recs.items', to: { id: '$.id' } } },
     },
+    {
+      path: '/home',
+      timeout: '3s',
+      versions: [
+        { range: '>=4.2.0 || ^5', steps: { me: { upstream: 'me', path: '/v3/me' } }, respond: '$me' },
+        { range: '<4.2.0', steps: { me: { upstream: 'me', path: '/v2/me' } }, respond: '$me' },
+      ],
+    },
     { path: '/posts/:id/like', method: 'POST', steps: { like: { upstream: 'api', path: '/posts/${request.params.id}/likes', method: 'POST', body: { liked: true } } }, respond: null },
   ],
 };
@@ -70,6 +78,13 @@ const structuralMistakes: Record<string, unknown> = {
   'a route path without a slash': changed((c) => (c.routes[0].path = 'home')),
   'a method in lower case': changed((c) => (c.routes[0].method = 'get')),
   'a route without respond': changed((c) => delete c.routes[0].respond),
+  'a route with steps and versions': changed((c) => (c.routes[1].steps = c.routes[1].versions[0].steps)),
+  'a route with respond and versions': changed((c) => (c.routes[1].respond = null)),
+  'a version without a range': changed((c) => delete c.routes[1].versions[0].range),
+  'a version without respond': changed((c) => delete c.routes[1].versions[0].respond),
+  'a range that is a number': changed((c) => (c.routes[1].versions[0].range = 4)),
+  'empty versions': changed((c) => (c.routes[1].versions = [])),
+  'an unknown missingVersion': changed((c) => (c.missingVersion = 'maybe')),
   'a route with no steps': changed((c) => (c.routes[0].steps = {})),
   'a step name starting with a digit': changed((c) => (c.routes[0].steps['2fa'] = c.routes[0].steps.user)),
   'a step named request': changed((c) => (c.routes[0].steps.request = c.routes[0].steps.user)),

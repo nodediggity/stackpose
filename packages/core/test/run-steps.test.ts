@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runSteps } from '@stackpose/core';
 import { fakeUpstream, outcome, paths, routeConfig, settle } from './fake-upstream.ts';
+import { routeOf } from './fixtures.ts';
 
 const input = { request: { params: {}, query: {}, headers: {} }, env: {} };
 
@@ -12,7 +13,7 @@ test('steps that read nothing start together, and each result is kept by name', 
     recs: { upstream: 'api', path: '/recs/${user.id}' },
   });
   const upstream = fakeUpstream();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch });
   await settle();
   assert.deepEqual(paths(upstream.calls), ['/me', '/feed']);
 
@@ -33,7 +34,7 @@ test('a step starts only when every step it reads has finished, and no later', a
     both: { upstream: 'api', path: '/both', query: { a: '${a.id}', b: '${b.id}' } },
   });
   const upstream = fakeUpstream();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch });
   await settle();
   upstream.call('/a').answer(200, { id: 1 });
   await settle();
@@ -55,7 +56,7 @@ test('a step is sent with its method, headers and body, and the request and env 
     '/posts/:id/like',
   );
   const upstream = fakeUpstream();
-  const running = runSteps(config, config.routes[0]!, { request: { params: { id: '7' }, query: {}, headers: {}, body: { by: 'ada' } }, env: { KEY: 'k1' } }, { fetch: upstream.fetch });
+  const running = runSteps(config, routeOf(config), { request: { params: { id: '7' }, query: {}, headers: {}, body: { by: 'ada' } }, env: { KEY: 'k1' } }, { fetch: upstream.fetch });
   await settle();
   const call = upstream.call('/likes/7');
   assert.equal(call.init.method, 'POST');
@@ -76,7 +77,7 @@ const threeSteps = () =>
 test('a failure aborts the steps in flight and never starts the rest, naming the step', async () => {
   const config = threeSteps();
   const upstream = fakeUpstream();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch });
   await settle();
   upstream.call('/me').answer(500, { error: 'boom' });
 
@@ -89,7 +90,7 @@ test('a failure aborts the steps in flight and never starts the rest, naming the
 test("an upstream that can't be reached fails its step", async () => {
   const config = threeSteps();
   const upstream = fakeUpstream();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch });
   await settle();
   upstream.call('/feed').fail(new TypeError('fetch failed'));
   assert.deepEqual(outcome(await running), { ok: false, failure: { step: 'feed', error: { code: 'upstream_unreachable', message: "the upstream couldn't be reached" } } });
@@ -103,7 +104,7 @@ test('a step whose reads finish after a failure never starts', async () => {
     more: { upstream: 'api', path: '/more/${feed.next}' },
   });
   const upstream = fakeUpstream();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch });
   await settle();
   upstream.call('/feed').answer(200, { next: 2 });
   upstream.call('/me').fail(new TypeError('fetch failed'));
@@ -115,14 +116,14 @@ test('a step whose reads finish after a failure never starts', async () => {
 test('a failure in a step that others read names that step, and a step that reads a missing value names itself', async () => {
   const config = threeSteps();
   const failing = fakeUpstream();
-  const first = runSteps(config, config.routes[0]!, input, { fetch: failing.fetch });
+  const first = runSteps(config, routeOf(config), input, { fetch: failing.fetch });
   await settle();
   failing.call('/me').answer(404);
   const failed = await first;
   assert.equal(failed.ok ? '' : failed.failure.step, 'user');
 
   const missing = fakeUpstream();
-  const second = runSteps(config, config.routes[0]!, input, { fetch: missing.fetch });
+  const second = runSteps(config, routeOf(config), input, { fetch: missing.fetch });
   await settle();
   missing.call('/me').answer(200, { name: 'no id' });
   assert.deepEqual(outcome(await second), { ok: false, failure: { step: 'recs', error: { code: 'missing_value', message: 'path: no value for ${user.id}' } } });

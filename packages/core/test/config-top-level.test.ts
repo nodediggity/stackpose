@@ -48,7 +48,7 @@ test('every problem is reported, not just the first', () => {
 
 test('an unknown key is a problem that lists the known keys', () => {
   assert.deepEqual(problemsOf({ ...minimal(), cache: true }), [
-    { path: ['cache'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes, forwardHeaders' },
+    { path: ['cache'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes, forwardHeaders, versionHeader, missingVersion, defaultVersion' },
   ]);
 });
 
@@ -64,7 +64,7 @@ test('a near miss gets a "did you mean"', () => {
 
 test('a key that is already there is not suggested', () => {
   assert.deepEqual(problemsOf({ ...minimal(), version2: 2 }), [
-    { path: ['version2'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes, forwardHeaders' },
+    { path: ['version2'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes, forwardHeaders, versionHeader, missingVersion, defaultVersion' },
   ]);
 });
 
@@ -72,7 +72,7 @@ test('missing keys come first, then problems in the order the keys are written',
   assert.deepEqual(problemsOf({ routes: [], extra: 1, upstreams: {} }), [
     { path: ['version'], message: 'is required' },
     { path: ['routes'], message: 'needs at least one route' },
-    { path: ['extra'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes, forwardHeaders' },
+    { path: ['extra'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes, forwardHeaders, versionHeader, missingVersion, defaultVersion' },
     { path: ['upstreams'], message: 'needs at least one upstream' },
   ]);
 });
@@ -81,8 +81,8 @@ test("keys named like JavaScript's built-ins are unknown keys, not a crash", () 
   const valid = JSON.stringify(minimal()).slice(0, -1);
   const input = JSON.parse(`${valid},"toString":1,"__proto__":{"version":1}}`) as unknown;
   assert.deepEqual(problemsOf(input), [
-    { path: ['toString'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes, forwardHeaders' },
-    { path: ['__proto__'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes, forwardHeaders' },
+    { path: ['toString'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes, forwardHeaders, versionHeader, missingVersion, defaultVersion' },
+    { path: ['__proto__'], message: 'is not a known key', hint: 'expected one of version, upstreams, routes, forwardHeaders, versionHeader, missingVersion, defaultVersion' },
   ]);
   const { version: _, ...unversioned } = minimal();
   assert.deepEqual(problemsOf(Object.assign(Object.create({ version: 1 }) as object, unversioned)), [{ path: ['version'], message: 'is required' }]);

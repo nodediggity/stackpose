@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHandler, stepRequest, validateConfig, type Config } from '@stackpose/core';
+import { routeOf } from './fixtures.ts';
 
 function configWith(auth: unknown, extra: Record<string, unknown> = {}): Config {
   const result = validateConfig({
@@ -16,7 +17,7 @@ const env = { API_KEY: 'k-123', TOKEN: 't-456' };
 
 function sent(auth: unknown, credentials: { readonly [name: string]: string } = {}, values: Record<string, unknown> = { env }) {
   const config = configWith(auth);
-  const step = config.routes[0]?.steps.me;
+  const step = routeOf(config).steps.me;
   assert.ok(step);
   const built = stepRequest(config, step, { request: { params: {}, query: {}, headers: {} }, ...values }, credentials);
   assert.ok(built.ok, built.ok ? '' : built.error.message);
@@ -50,7 +51,7 @@ test("an api-key in the query replaces a value of the same name the step wrote",
     routes: [{ path: '/me', steps: { me: { upstream: 'api', path: '/me?key=fixed', query: { key: 'mine' } } }, respond: '$me' }],
   });
   assert.ok(result.ok);
-  const step = result.config.routes[0]?.steps.me;
+  const step = routeOf(result.config).steps.me;
   assert.ok(step);
   const built = stepRequest(result.config, step, { env });
   assert.ok(built.ok);
@@ -63,14 +64,14 @@ test('bearer sends authorization: Bearer and the secret', () => {
 
 test('an auth secret that is not set fails the step, naming the secret', () => {
   const config = configWith({ type: 'bearer', token: { secret: 'NOPE' } });
-  const step = config.routes[0]?.steps.me;
+  const step = routeOf(config).steps.me;
   assert.ok(step);
   assert.deepEqual(stepRequest(config, step, { env }), { ok: false, error: { code: 'missing_value', message: "auth: the secret NOPE isn't set" } });
 });
 
 test("an auth secret with a line break isn't sent", () => {
   const config = configWith({ type: 'api-key', in: 'header', name: 'x-api-key', value: { secret: 'API_KEY' } });
-  const step = config.routes[0]?.steps.me;
+  const step = routeOf(config).steps.me;
   assert.ok(step);
   assert.equal(stepRequest(config, step, { env: { API_KEY: 'k\r\nx-evil: 1' } }).ok, false);
 });
@@ -104,7 +105,7 @@ test('an api-key with a line break in the query is percent-encoded, as any query
 test('oauth2-client-credentials sends the token it is given as a bearer token, and fails without one', () => {
   const oauth2 = { type: 'oauth2-client-credentials', tokenUrl: 'https://auth.example.com/token', clientId: { secret: 'ID' }, clientSecret: { secret: 'SECRET' } };
   const config = configWith(oauth2);
-  const step = config.routes[0]?.steps.me;
+  const step = routeOf(config).steps.me;
   assert.ok(step);
   const values = { request: { params: {}, query: {}, headers: {} }, env };
   const built = stepRequest(config, step, values, {}, 'tok-1');

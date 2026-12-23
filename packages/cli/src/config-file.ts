@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
-import { formatPath, validateConfig, type Config } from '@stackpose/core';
+import { formatPath, stepSets, validateConfig, type Config } from '@stackpose/core';
 import { exit, type Io } from './io.ts';
 import { parseYaml, type Position } from './yaml.ts';
 
@@ -87,7 +87,7 @@ function report(file: string, problems: readonly { readonly position: Position; 
 }
 
 function summary(config: Config): string {
-  const steps = config.routes.reduce((total, route) => total + Object.keys(route.steps).length, 0);
+  const steps = config.routes.reduce((total, route) => total + stepSets(route).reduce((sum, set) => sum + Object.keys(set.steps.steps).length, 0), 0);
   return [
     count(config.routes.length, 'route'),
     count(steps, 'step'),

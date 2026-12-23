@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runSteps } from '@stackpose/core';
 import { fakeClock, fakeUpstream, routeConfig, settle } from './fake-upstream.ts';
+import { routeOf } from './fixtures.ts';
 
 const input = { request: { params: {}, query: {}, headers: {} }, env: {} };
 
@@ -14,7 +15,7 @@ test("each step that ran is reported with its start, duration, attempts and outc
   });
   const upstream = fakeUpstream();
   const clock = fakeClock();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock, random: () => 0.5 });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch, clock, random: () => 0.5 });
   await settle();
 
   await clock.advance(10);
@@ -42,7 +43,7 @@ test('a step with a missing value is reported as failed, with no attempts, and s
   const upstream = fakeUpstream();
   const clock = fakeClock();
   await clock.advance(100);
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch, clock });
   await clock.advance(5);
   upstream.call('/me').answer(200, {});
 
@@ -56,7 +57,7 @@ test("a route's failure reports the steps that ran", async () => {
   const config = routeConfig({ user: { upstream: 'api', path: '/me' } });
   const upstream = fakeUpstream();
   const clock = fakeClock();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch, clock });
   await clock.advance(8);
   upstream.call('/me').answer(500);
 
@@ -73,7 +74,7 @@ test('a step still running when the route fails is reported as stopped, with its
   });
   const upstream = fakeUpstream();
   const clock = fakeClock();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock, random: () => 0.5 });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch, clock, random: () => 0.5 });
   await clock.advance(5);
   upstream.call('/recs').answer(503);
   await clock.advance(7);
@@ -95,7 +96,7 @@ test("the report is settled when the route ends: it can't change afterwards", as
   });
   const upstream = fakeUpstream();
   const clock = fakeClock();
-  const running = runSteps(config, config.routes[0]!, input, { fetch: upstream.fetch, clock });
+  const running = runSteps(config, routeOf(config), input, { fetch: upstream.fetch, clock });
   await clock.advance(3);
   upstream.call('/me').answer(500);
   const run = await running;
@@ -109,7 +110,7 @@ test("the report is settled when the route ends: it can't change afterwards", as
 
 test('steps running when the budget runs out are reported as stopped', async () => {
   const config = routeConfig({ user: { upstream: 'api', path: '/me', timeout: '5s' } });
-  const route = { ...config.routes[0]!, timeout: 1000 };
+  const route = { ...routeOf(config), timeout: 1000 };
   const upstream = fakeUpstream();
   const clock = fakeClock();
   const running = runSteps(config, route, input, { fetch: upstream.fetch, clock });

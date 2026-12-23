@@ -166,6 +166,8 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
       const value = request.headers.get(name);
       if (value !== null) credentials[name] = value;
     }
+    // Versioned routes are answered from the next step of slice 017; until then, they fail as internal.
+    if (found.route.versions !== undefined) throw new Error('versioned routes are not answered yet');
     const run = await runRoute(config, found.route, { request: read.value, env, credentials }, { ...options, tokens, signal: request.signal, ...(options.limits?.upstreamBytes === undefined ? {} : { upstreamBytes: options.limits.upstreamBytes }) });
     seen.steps = run.steps;
     if (!run.ok && run.failure.step === undefined) seen.routeFailed = true;
