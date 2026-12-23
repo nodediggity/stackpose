@@ -53,6 +53,20 @@ The Worker asks `tokenUrl` for an access token, signing in with HTTP Basic (or `
 
 Both read only the bindings that are text. Other bindings, such as KV or Analytics Engine, are never readable from the config: to the config they're missing, like an unset secret. `onMetrics` gets the whole `env`, bindings included.
 
+## Reading answers
+
+Each step reads its upstream's answer as JSON, whatever the content type says, so an API that sends JSON as `text/plain` works. An answer that isn't JSON, such as an HTML sign-in page sent with 200, fails the step with `upstream_invalid_response`, and its `onError` decides what the app gets. A step that wants the body as it is says `parse: text`:
+
+```yaml
+steps:
+  terms:
+    upstream: cms
+    path: /terms.html
+    parse: text      # the body is a string, sent with accept: */*
+```
+
+A text step is read whole, as `$terms` or `${terms}`; `stackpose validate` refuses `$terms.title`, because text has no fields. An empty answer is `""` under `text`, and no value under `json`.
+
 ## App versions
 
 An app can't be hotfixed: old versions stay installed. A route can answer each app version differently, by giving it `versions` in place of `steps` and `respond`:
@@ -132,4 +146,4 @@ Workers' clocks only move while the Worker waits on I/O, as a guard against timi
 
 ## Errors
 
-A missing or invalid app version is answered 400 `invalid_app_version`, and one no range matches 400 `unsupported_app_version`, before any step runs. A bug inside stackpose is answered 500 with `{"error":{"code":"internal","message":"stackpose hit an unexpected error"}}`, and logged with the error's name only, never its message, which could hold values from the request.
+An upstream answer that isn't JSON, on a step without `parse: text`, is `upstream_invalid_response`, answered 502 (or reported under `onError`), and its body is never quoted. A missing or invalid app version is answered 400 `invalid_app_version`, and one no range matches 400 `unsupported_app_version`, before any step runs. A bug inside stackpose is answered 500 with `{"error":{"code":"internal","message":"stackpose hit an unexpected error"}}`, and logged with the error's name only, never its message, which could hold values from the request.
