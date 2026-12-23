@@ -1,5 +1,17 @@
 import type { Config } from './config.ts';
 
+/**
+ * Where routes with `cache` keep their answers: the shape of Workers' `caches.default`. Keys are URLs that
+ * `cacheKey` builds. A cache that throws is treated as empty, and never changes an answer.
+ */
+export type ResponseCache = {
+  readonly match: (key: string) => Promise<Response | undefined>;
+  readonly put: (key: string, response: Response) => Promise<void>;
+};
+
+/** When a kept answer stops being used, in milliseconds since 1970, whatever the platform does with its max-age. */
+export const expiresHeader = 'x-stackpose-expires';
+
 /** What a cache key is made from. */
 export type CacheKeyInput = {
   /** The config's hash, so a changed config never reads what an older one kept. */
