@@ -1,4 +1,5 @@
-import { isAlias, isScalar, LineCounter, parseDocument, visit, type Node } from 'yaml';
+import type { Path } from '@stackpose/core';
+import { isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument, visit, type Node } from 'yaml';
 
 /** A place in the file, counted from 1. */
 export type Position = { readonly line: number; readonly column: number };
@@ -6,7 +7,16 @@ export type Position = { readonly line: number; readonly column: number };
 export type YamlProblem = { readonly position: Position; readonly message: string };
 
 export type ParsedYaml =
-  | { readonly ok: true; readonly value: unknown }
+  | {
+      readonly ok: true;
+      readonly value: unknown;
+      /**
+       * Where a path is written: the key of a map entry, or the start of a list
+       * item. A path that isn't all there gives the nearest part that is, and
+       * the top level is line 1.
+       */
+      readonly locate: (path: Path) => Position;
+    }
   | { readonly ok: false; readonly problems: readonly YamlProblem[] };
 
 // The parser's messages for these name its own API, or would repeat ours.
@@ -77,16 +87,38 @@ export function parseYaml(text: string): ParsedYaml {
     },
   });
 
+  const position = (offset: number): Position => {
+    const { line, col } = lines.linePos(offset);
+    return { line, column: col };
+  };
+
   if (found.length > 0) {
     const problems = found
       .sort((a, b) => a.offset - b.offset)
-      .map(({ offset, message }) => {
-        const { line, col } = lines.linePos(offset);
-        return { position: { line, column: col }, message };
-      });
+      .map(({ offset, message }) => ({ position: position(offset), message }));
     return { ok: false, problems };
   }
-  return { ok: true, value: document.toJS() };
+  const locate = (path: Path): Position => {
+    let node: unknown = document.contents;
+    let offset = 0;
+    for (const segment of path) {
+      const entry = isMap(node)
+        ? node.items.find(({ key }) => isScalar(key) && String(key.value) === String(segment))
+        : undefined;
+      const item = isSeq(node) && typeof segment === 'number' ? (node.items[segment] as Node | undefined) : undefined;
+      if (entry) {
+        offset = start(entry.key as Node);
+        node = entry.value;
+      } else if (item) {
+        offset = start(item);
+        node = item;
+      } else {
+        break;
+      }
+    }
+    return position(offset);
+  };
+  return { ok: true, value: document.toJS(), locate };
 }
 
 /** Where the tag before `offset` starts: `!t`, `!!str`, `!e!t` or `!<t>`. */
