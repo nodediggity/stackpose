@@ -1,8 +1,10 @@
-import type { RouteSteps } from './config.ts';
+import type { Config, Route, RouteSteps } from './config.ts';
+import { failureStatus } from './handler.ts';
 import type { Path, Problem } from './problems.ts';
 import { isMap, type Json, type JsonSchema } from './schema.ts';
+import { inRange, parseAppVersion, parseRange, type Version } from './semver.ts';
 import { functionIn } from './shape.ts';
-import { readReference } from './template.ts';
+import { parseTemplate, readReference, type Reference } from './template.ts';
 
 /** A schema, and whether the value is always there: a key whose value is missing is left out of the answer. */
 type Inferred = { readonly schema: JsonSchema; readonly always: boolean };
@@ -179,4 +181,195 @@ function orNull(inferred: Inferred): JsonSchema {
 
 function withoutNull(schema: JsonSchema): JsonSchema {
   return nullableOf(schema) ?? schema;
+}
+
+/** What `openApi` writes: only the versions that answer `appVersion`, when it's given. */
+export type OpenApiOptions = { readonly appVersion?: string };
+
+export type OpenApiResult = { readonly ok: true; readonly document: JsonSchema } | { readonly ok: false; readonly message: string };
+
+/** The OpenAPI 3.1 document for the routes a config serves. */
+export function openApi(config: Config, options: OpenApiOptions = {}): OpenApiResult {
+  let appVersion: Version | undefined;
+  if (options.appVersion !== undefined) {
+    appVersion = parseAppVersion(options.appVersion);
+    if (appVersion === undefined) return { ok: false, message: `"${options.appVersion}" isn't an app version, such as 4.2.0` };
+  }
+  const schemes: { [name: string]: JsonSchema } = {};
+  const paths: { [path: string]: { [method: string]: JsonSchema } } = {};
+  for (const route of config.routes) {
+    const operation = operationFor(config, route, appVersion, schemes);
+    if (operation === undefined) continue;
+    const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+    paths[path] = { ...paths[path], [route.method.toLowerCase()]: operation };
+  }
+  const sortedPaths = Object.fromEntries(
+    Object.keys(paths)
+      .sort()
+      .map((path) => [path, Object.fromEntries(Object.entries(paths[path]!).sort(([a], [b]) => (a < b ? -1 : 1)))]),
+  );
+  const components: { [part: string]: JsonSchema } = {
+    schemas: { Error: errorSchema() },
+    responses: { Error: { description: 'Something went wrong; the code says what.', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } } },
+  };
+  if (Object.keys(schemes).length > 0) components.securitySchemes = Object.fromEntries(Object.entries(schemes).sort(([a], [b]) => (a < b ? -1 : 1)));
+  const info = config.openapi;
+  return {
+    ok: true,
+    document: {
+      openapi: '3.1.0',
+      info: { title: info?.title ?? 'stackpose', version: info?.version ?? '0.0.0' },
+      ...(info?.servers ? { servers: info.servers.map((url) => ({ url })) } : {}),
+      paths: sortedPaths,
+      components,
+    },
+  };
+}
+
+function operationFor(config: Config, route: Route, appVersion: Version | undefined, schemes: { [name: string]: JsonSchema }): JsonSchema | undefined {
+  let sets: readonly (RouteSteps & { readonly range?: string })[] = route.versions ?? [route];
+  if (route.versions !== undefined && appVersion !== undefined) {
+    const answering = route.versions.find((version) => {
+      const parsed = parseRange(version.range);
+      return parsed.ok && inRange(parsed.range, appVersion);
+    });
+    if (answering === undefined) return undefined;
+    sets = [answering];
+  }
+
+  // What the route reads from the request, and the auth its upstreams take from the app.
+  const query = new Set<string>();
+  const headers = new Set<string>();
+  let body = false;
+  const security = new Set<string>();
+  const authHeaders = new Set<string>();
+  for (const set of sets) {
+    const called = new Set(Object.values(set.steps).map((step) => step.upstream));
+    const upstreams = [...called].map((name) => config.upstreams[name]!);
+    const read = requestRead([...Object.values(set.steps).map((step) => [step.path, step.query ?? {}, step.headers ?? {}, step.body ?? null]), ...upstreams.map((upstream) => upstream.headers ?? {})], set.respond);
+    read.query.forEach((name) => query.add(name));
+    read.headers.forEach((name) => headers.add(name));
+    body ||= read.body;
+    for (const upstream of upstreams) {
+      if (upstream.auth?.type !== 'forward') continue;
+      const header = upstream.auth.header.toLowerCase();
+      const scheme = header === 'authorization' ? 'bearer' : header;
+      schemes[scheme] = header === 'authorization' ? { type: 'http', scheme: 'bearer' } : { type: 'apiKey', in: 'header', name: header };
+      security.add(scheme);
+      authHeaders.add(header);
+    }
+  }
+  // The auth headers are the security scheme's, and the version header is its own parameter.
+  const versionHeader = config.versionHeader ?? 'x-app-version';
+  for (const name of [...authHeaders, versionHeader]) headers.delete(name);
+
+  const parameters: JsonSchema[] = [
+    ...[...route.path.matchAll(/:([A-Za-z0-9_]+)/g)].map((match) => ({ name: match[1], in: 'path', required: true, schema: { type: 'string' } })),
+    ...[...query].sort().map((name) => ({ name, in: 'query', required: false, schema: { type: 'string' } })),
+  ];
+  if (route.versions !== undefined) parameters.push({ name: versionHeader, in: 'header', required: config.missingVersion !== 'default', schema: { type: 'string' } });
+  parameters.push(...[...headers].sort().map((name) => ({ name, in: 'header', required: false, schema: { type: 'string' } })));
+
+  const partial = sets.some((set) => Object.values(set.steps).some((step) => step.onError === 'partial'));
+  const schemas = sets.map((set) => withErrors(responseSchema(set), partial));
+  const content: { [key: string]: unknown } = {};
+  if (route.versions !== undefined && sets.length > 1) {
+    content.schema = { oneOf: sets.map((set, index) => ({ title: set.range, ...schemas[index] })) };
+    const examples = sets.filter((set) => set.example !== undefined).map((set) => [set.range, { value: set.example }]);
+    if (examples.length > 0) content.examples = Object.fromEntries(examples);
+  } else {
+    content.schema = schemas[0];
+    if (sets[0]!.example !== undefined) content.example = sets[0]!.example;
+  }
+  const answer: { [key: string]: unknown } = { description: 'The answer.' };
+  if (partial) answer.headers = { 'x-stackpose-partial': { description: 'true when a step failed and the answer leaves it out.', schema: { type: 'string', const: 'true' } } };
+  answer.content = { 'application/json': content };
+
+  return {
+    operationId: operationId(route),
+    ...(parameters.length > 0 ? { parameters } : {}),
+    ...(body ? { requestBody: { required: true, content: { 'application/json': { schema: {} } } } } : {}),
+    responses: { '200': answer, '4XX': { $ref: '#/components/responses/Error' }, '5XX': { $ref: '#/components/responses/Error' } },
+    ...(security.size > 0 ? { security: [Object.fromEntries([...security].sort().map((name) => [name, []]))] } : {}),
+  };
+}
+
+/** The query values and headers a route's templates and `respond` read, and whether they read the body. */
+function requestRead(values: readonly unknown[], respond: Json): { query: Set<string>; headers: Set<string>; body: boolean } {
+  const found = { query: new Set<string>(), headers: new Set<string>(), body: false };
+  const note = (reference: Reference | undefined): void => {
+    if (reference === undefined || reference.root !== 'request') return;
+    const [place, name] = reference.path;
+    if (place === 'body') found.body = true;
+    if (typeof name !== 'string') return;
+    if (place === 'query') found.query.add(name);
+    if (place === 'headers') found.headers.add(name.toLowerCase());
+  };
+  const visit = (value: unknown, inRespond: boolean): void => {
+    if (typeof value === 'string') {
+      if (inRespond) {
+        if (value.startsWith('$') && !value.startsWith('$$') && !value.startsWith('$.')) note(readReference(value.slice(1)));
+        return;
+      }
+      const parsed = parseTemplate(value);
+      if (parsed.ok) parsed.template.forEach((part) => typeof part !== 'string' && note(part));
+    } else if (Array.isArray(value)) value.forEach((entry) => visit(entry, inRespond));
+    else if (typeof value === 'object' && value !== null) Object.values(value).forEach((entry) => visit(entry, inRespond));
+  };
+  values.forEach((value) => visit(value, false));
+  visit(respond, true);
+  return found;
+}
+
+function withErrors(schema: JsonSchema, partial: boolean): JsonSchema {
+  if (!partial || schema.type !== 'object') return schema;
+  const listed = {
+    type: 'array',
+    description: 'The steps that failed, when the answer is partial.',
+    items: {
+      type: 'object',
+      properties: { step: { type: 'string' }, code: { type: 'string', enum: stepCodes() }, status: { type: 'integer' } },
+      required: ['step', 'code'],
+    },
+  };
+  return { ...schema, properties: { ...(schema.properties as object), _errors: listed } };
+}
+
+function stepCodes(): string[] {
+  return Object.keys(failureStatus).filter((code) => code !== 'cancelled' && code !== 'budget_exceeded' && code !== 'empty_response');
+}
+
+const routeCodes = ['not_found', 'method_not_allowed', 'invalid_request', 'invalid_json', 'request_too_large', 'invalid_app_version', 'unsupported_app_version', 'internal'];
+
+function errorSchema(): JsonSchema {
+  const codes = [...routeCodes, ...Object.keys(failureStatus).filter((code) => code !== 'cancelled')];
+  return {
+    type: 'object',
+    properties: {
+      error: {
+        type: 'object',
+        properties: {
+          code: { type: 'string', enum: codes },
+          message: { type: 'string' },
+          step: { type: 'string', description: 'The step that failed, when one did.' },
+          status: { type: 'integer', description: "The upstream's status, when it answered." },
+        },
+        required: ['code', 'message'],
+      },
+    },
+    required: ['error'],
+  };
+}
+
+/** An id such as `getUsersByIdOverview`, from the method and the path's words. */
+function operationId(route: Route): string {
+  const words = route.path
+    .split('/')
+    .filter((segment) => segment !== '')
+    .flatMap((segment) => (segment.startsWith(':') ? ['By', capital(segment.slice(1))] : segment.split(/[^A-Za-z0-9]+/).filter(Boolean).map(capital)));
+  return route.method.toLowerCase() + (words.length > 0 ? words.join('') : 'Root');
+}
+
+function capital(word: string): string {
+  return word.charAt(0).toUpperCase() + word.slice(1);
 }

@@ -33,4 +33,4 @@ export { closest } from './suggest.ts';
 export { defaultTokenLife, requestToken, tokenCache, tokenRenewal, type OAuth2, type Token, type TokenCache, type TokenResult } from './token.ts';
 export { coveredBy, inRange, isEmptyRange, parseAppVersion, parseRange, type Range, type RangeRead, type Version } from './semver.ts';
 export { cacheKey, configHash, type CacheKeyInput, type ResponseCache } from './cache.ts';
-export { responseSchema } from './openapi.ts';
+export { openApi, responseSchema, type OpenApiOptions, type OpenApiResult } from './openapi.ts';

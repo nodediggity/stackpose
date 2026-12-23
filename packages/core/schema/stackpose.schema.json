@@ -784,6 +784,32 @@
     "defaultVersion": {
       "description": "The version used when the header is missing, with missingVersion: default.",
       "type": "string"
+    },
+    "openapi": {
+      "description": "What stackpose build --openapi says about the API as a whole.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "description": "The API's name, stackpose unless set.",
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "description": "The API's version, 0.0.0 unless set.",
+          "type": "string",
+          "minLength": 1
+        },
+        "servers": {
+          "description": "The URLs the API is served at.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[hH][tT][tT][pP][sS]?://"
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
     }
   },
   "required": [
