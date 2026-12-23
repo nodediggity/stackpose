@@ -6,6 +6,7 @@
     { "path": "packages/cloudflare" },
     { "path": "packages/cloudflare/test" },
     { "path": "packages/cli" },
+    { "path": "packages/cli/test" },
     { "path": "test" }
   ]
 }
