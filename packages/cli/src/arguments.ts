@@ -15,7 +15,9 @@ const defaultFile = 'stackpose.yaml';
 
 /** Reads the command line, refusing anything it doesn't know. */
 export function parseArguments(args: readonly string[]): Command {
-  if (args.some((arg) => arg === '-h' || arg === '--help')) return { kind: 'help' };
+  // What follows `--` belongs to Wrangler, help included.
+  const ours = args.includes('--') ? args.slice(0, args.indexOf('--')) : args;
+  if (ours.some((arg) => arg === '-h' || arg === '--help')) return { kind: 'help' };
   const [first, ...rest] = args;
   if (first === undefined || first === 'help') return rest.length === 0 ? { kind: 'help' } : unexpected(rest[0]!);
   if (first === '--version' || first === '-v') return rest.length === 0 ? { kind: 'version' } : unexpected(rest[0]!);

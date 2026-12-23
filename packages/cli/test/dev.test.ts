@@ -121,6 +121,8 @@ test('dev takes a file, and passes what follows -- to wrangler', async () => {
   assert.match((await run(['dev', '--port', '9000'])).stderr, /^✗ unknown flag "--port"\n/);
   assert.match((await run(['dev', 'a.yaml', 'b.yaml'])).stderr, /^✗ unexpected argument "b\.yaml"\n/);
   assert.match((await run(['validate', '--', 'x'])).stderr, /^✗ unknown flag "--"\n/);
+  // Help after -- is Wrangler's: dev goes on to check its file, which isn't there.
+  assert.equal((await run(['dev', 'nope.yaml', '--', '--help'])).stderr, '✗ nope.yaml not found\n');
 });
 
 test('the real system finds wrangler in node_modules/.bin, here or above', async () => {
