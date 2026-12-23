@@ -12,8 +12,10 @@ export const help = `stackpose - a config-driven backend for frontends, at the e
 Usage:
   stackpose init [folder]                 Make a starter project (never overwrites a file)
   stackpose validate [file]               Check a config (default: stackpose.yaml)
-  stackpose build [file] [--out <path>]   Check a config and write it as JSON for the Worker
-                                          (default: .stackpose/config.json beside the config)
+  stackpose build [file] [--out <path>] [--openapi <path> [--app-version <v>]]
+                                          Check a config and write it as JSON for the Worker
+                                          (default: .stackpose/config.json beside the config),
+                                          and the OpenAPI document, for one app version if given
   stackpose dev [file] [-- <wrangler args>]
                                           Build, run wrangler dev, and rebuild on each save
   stackpose help                          Show this help
@@ -36,7 +38,7 @@ export async function main(args: readonly string[], io: Io, system: System = nod
       return exit.failed;
   }
   if (command.kind === 'init') return init(command.dir, io);
-  if (command.kind === 'build') return buildFile(command.file, command.out, io);
+  if (command.kind === 'build') return buildFile(command, io);
   if (command.kind === 'dev') return dev(command.file, command.wrangler, io, system);
   return validateFile(command.file, io);
 }

@@ -21,7 +21,7 @@ export type System = {
  * changes. A save with problems leaves the last good build in place.
  */
 export async function dev(file: string, args: readonly string[], io: Io, system: System): Promise<number> {
-  const built = await buildFile(file, undefined, io);
+  const built = await buildFile({ file }, io);
   if (built !== exit.ok) return built;
   const project = dirname(resolve(io.cwd, file));
   const wrangler = await system.findWrangler(project);
@@ -34,7 +34,7 @@ export async function dev(file: string, args: readonly string[], io: Io, system:
   let rebuilds = Promise.resolve();
   const unwatch = system.watch(resolve(io.cwd, file), () => {
     rebuilds = rebuilds.then(async () => {
-      if ((await buildFile(file, undefined, io)) !== exit.ok) io.stderr('the last good build is still being served\n');
+      if ((await buildFile({ file }, io)) !== exit.ok) io.stderr('the last good build is still being served\n');
     });
     return rebuilds;
   });
