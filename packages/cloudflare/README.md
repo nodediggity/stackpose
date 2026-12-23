@@ -47,7 +47,7 @@ npx wrangler secret put BILLING_CLIENT_ID
 npx wrangler secret put BILLING_CLIENT_SECRET
 ```
 
-The Worker asks `tokenUrl` for an access token, signing in with HTTP Basic (or `clientAuth: body`), and sends it as `authorization: Bearer <token>`. Each isolate keeps the token until 60 seconds before it expires, and requests share one token request. A 401 from the upstream makes the next request fetch a new token. A token request that fails answers 502 `upstream_auth_failed`. `tokenUrl` must use https, except on `localhost`. When the upstream accepts the app's own token, use `auth: { type: forward, header: authorization }` instead: nothing is fetched or kept.
+The Worker asks `tokenUrl` for an access token, signing in with HTTP Basic (or `clientAuth: body`), and sends it as `authorization: Bearer <token>`. Each isolate keeps the token until 60 seconds before it expires (or half its life, for a short-lived token; 5 minutes when the answer has no `expires_in`), and requests share one token request. A 401 from the upstream makes the next request fetch a new token. A token request that fails answers 502 `upstream_auth_failed`. `tokenUrl` must use https, except on `localhost`. When the upstream accepts the app's own token, use `auth: { type: forward, header: authorization }` instead: nothing is fetched or kept.
 
 `${env.NAME}` in a template reads the Worker's text variables, for values that aren't secret, such as a region.
 
