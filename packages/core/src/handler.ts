@@ -1,9 +1,10 @@
-import type { Config } from './config.ts';
+import type { Config, Route, RouteVersion } from './config.ts';
 import { readRequest } from './incoming.ts';
 import { routeTable } from './routes.ts';
 import { tokenCache } from './token.ts';
 import type { RouteErrorCode, StepErrorCode } from './response.ts';
-import { cancelled, platformClock, runRoute, type Clock, type Fetch, type RouteFailure, type StepReport } from './run.ts';
+import { cancelled, platformClock, runRoute, type Clock, type Fetch, type RouteFailure, type RunnableRoute, type StepReport } from './run.ts';
+import { inRange, parseAppVersion, parseRange, type Range } from './semver.ts';
 
 export type HandlerOptions<Context extends HandleContext = HandleContext> = {
   readonly fetch: Fetch;
@@ -38,6 +39,8 @@ export type RequestMetrics = {
   readonly status: number;
   readonly durationMs: number;
   readonly code?: string;
+  /** For a route with versions: the range that answered, or `null` when none did. */
+  readonly version?: string | null;
   readonly steps: readonly StepReport[];
 };
 
@@ -135,8 +138,12 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
   // Access tokens for upstreams that sign in with OAuth2, kept for the handler's life: on Workers, the isolate's.
   const tokens = tokenCache({ fetch: options.fetch, clock, ...(options.limits?.upstreamBytes === undefined ? {} : { maxBytes: options.limits.upstreamBytes }) });
   const log = options.log === undefined ? (line: string) => console.warn(line) : options.log;
+  const versionHeader = config.versionHeader ?? 'x-app-version';
+  const fallbackVersion = config.missingVersion === 'default' && config.defaultVersion !== undefined ? parseAppVersion(config.defaultVersion) : undefined;
+  // Each versioned route's ranges, read once. Validation has checked every one.
+  const ranges = new Map<Route, readonly { readonly version: RouteVersion; readonly range: Range }[]>(config.routes.flatMap((route) => (route.versions === undefined ? [] : [[route, route.versions.map((version) => ({ version, range: rangeOf(version.range) }))] as const])));
   /** What answering a request found out, for its metrics. */
-  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; health?: true; routeFailed?: true; thrown?: string };
+  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; version?: string | null; health?: true; routeFailed?: true; thrown?: string };
   const answer = async (request: Request, env: HandleContext['env'], seen: Seen, began: number): Promise<Response> => {
     const fail = (status: number, failure: Parameters<typeof errorResponse>[1], headers?: { readonly [name: string]: string }) => {
       seen.code = failure.error.code;
@@ -156,6 +163,26 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     }
     if (found.kind === 'invalid_path') return fail(400, { error: { code: 'invalid_request', message: "the path isn't valid percent-encoding" } });
     seen.route = found.route.path;
+    let route: RunnableRoute;
+    const versions = ranges.get(found.route);
+    if (versions === undefined) {
+      if (found.route.versions !== undefined) throw new Error('a versioned route has no ranges');
+      route = found.route;
+    } else {
+      seen.version = null;
+      const sent = request.headers.get(versionHeader);
+      const version = (sent === null ? undefined : parseAppVersion(sent)) ?? fallbackVersion;
+      if (version === undefined) {
+        const message = sent === null ? `the ${versionHeader} header is missing` : `the ${versionHeader} header isn't a version`;
+        return fail(400, { error: { code: 'invalid_app_version', message } });
+      }
+      const chosen = versions.find((each) => inRange(each.range, version));
+      if (chosen === undefined) {
+        return fail(400, { error: { code: 'unsupported_app_version', message: `no version of this route serves app version ${version.join('.')}` } });
+      }
+      seen.version = chosen.version.range;
+      route = { ...chosen.version, ...(found.route.timeout === undefined ? {} : { timeout: found.route.timeout }) };
+    }
     const timing = (steps: readonly StepReport[]): Record<string, string> =>
       options.serverTiming === false ? {} : { 'server-timing': serverTiming(steps, clock.now() - began) };
     const read = await whileWanted(request.signal, readRequest(request, found.params, forwarded, options.limits?.requestBytes));
@@ -166,9 +193,7 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
       const value = request.headers.get(name);
       if (value !== null) credentials[name] = value;
     }
-    // Versioned routes are answered from the next step of slice 017; until then, they fail as internal.
-    if (found.route.versions !== undefined) throw new Error('versioned routes are not answered yet');
-    const run = await runRoute(config, found.route, { request: read.value, env, credentials }, { ...options, tokens, signal: request.signal, ...(options.limits?.upstreamBytes === undefined ? {} : { upstreamBytes: options.limits.upstreamBytes }) });
+    const run = await runRoute(config, route, { request: read.value, env, credentials }, { ...options, tokens, signal: request.signal, ...(options.limits?.upstreamBytes === undefined ? {} : { upstreamBytes: options.limits.upstreamBytes }) });
     seen.steps = run.steps;
     if (!run.ok && run.failure.step === undefined) seen.routeFailed = true;
     if (!run.ok) return fail(failureStatus[run.failure.error.code], run.failure, timing(run.steps));
@@ -200,6 +225,7 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
         status: response.status,
         durationMs: clock.now() - began,
         ...(code === undefined ? {} : { code }),
+        ...(seen.version === undefined ? {} : { version: seen.version }),
         steps,
       });
       try {
@@ -230,6 +256,14 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
         }
       }
     }
+    // A cache in front must keep each app version's answer apart.
+    if (seen.version !== undefined) response.headers.set('vary', versionHeader);
     return request.method === 'HEAD' ? withoutBody(response) : response;
   };
+}
+
+function rangeOf(text: string): Range {
+  const read = parseRange(text);
+  if (!read.ok) throw new Error('an invalid range passed validation');
+  return read.range;
 }
