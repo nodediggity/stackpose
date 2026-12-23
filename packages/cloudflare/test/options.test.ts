@@ -50,3 +50,28 @@ test('healthPath moves or turns off the health check', async () => {
   assert.equal((await moved.fetch(get('/__stackpose/health'))).status, 404);
   assert.equal((await worker({ healthPath: null }).fetch(get('/__stackpose/health'))).status, 404);
 });
+
+test('serverTiming: false leaves Server-Timing off; it is on by default', async () => {
+  const post = () => new Request('https://bff.example.com/echo', { method: 'POST', body: '1', headers: { 'content-type': 'application/json' } });
+  assert.match((await worker({}).fetch(post())).headers.get('server-timing') ?? '', /^echo;dur=\d+, total;dur=\d+$/);
+  assert.equal((await worker({ serverTiming: false }).fetch(post())).headers.get('server-timing'), null);
+});
+
+test('log takes each failed step line, and null turns logging off', async () => {
+  const failing = async () => new Response('down', { status: 503 });
+  const lines: string[] = [];
+  const post = () => new Request('https://bff.example.com/echo', { method: 'POST', body: '1', headers: { 'content-type': 'application/json' } });
+  const logged = createWorker(config, { fetch: failing, log: (line) => void lines.push(line) });
+  assert.equal((await logged.fetch(post())).status, 502);
+  assert.deepEqual(lines.map((line) => JSON.parse(line).msg), ['step failed']);
+  const quiet = createWorker(config, { fetch: failing, log: null });
+  const warn = console.warn;
+  const warned: unknown[] = [];
+  console.warn = (...args: unknown[]) => void warned.push(args);
+  try {
+    assert.equal((await quiet.fetch(post())).status, 502);
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(warned, []);
+});

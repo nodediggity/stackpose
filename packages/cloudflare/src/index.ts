@@ -16,6 +16,13 @@ export type Worker = {
 export type WorkerOptions = {
   /** How upstreams are called: the platform's `fetch` unless set, for tests. */
   readonly fetch?: Fetch;
+  /** Whether responses to a route say how long each step took, in `Server-Timing`. On unless `false`. */
+  readonly serverTiming?: boolean;
+  /**
+   * Where each failed step, and each route that failed by itself, is written as one line of JSON: `console.warn`
+   * unless set, which Workers Logs collects, and nowhere when `null`. Lines never hold bodies, headers, URLs or `env`.
+   */
+  readonly log?: ((line: string) => void) | null;
   /** Where the health check answers, `/__stackpose/health` unless moved; `null` turns it off. */
   readonly healthPath?: string | null;
   /** The most, in bytes, a request's body may hold (1 MB unless set) and an upstream's response body (5 MB). */
@@ -43,6 +50,8 @@ export function createWorker(config: unknown, options: WorkerOptions = {}): Work
   const handle = createHandler<WorkerContext>(result.config, {
     // Workers throws "Illegal invocation" when fetch is called as a method of another object, so call it plainly.
     fetch: options.fetch ?? ((url, init) => fetch(url, init)),
+    ...(options.serverTiming === undefined ? {} : { serverTiming: options.serverTiming }),
+    ...(options.log === undefined ? {} : { log: options.log }),
     ...(options.healthPath === undefined ? {} : { healthPath: options.healthPath }),
     ...(options.limits === undefined ? {} : { limits: options.limits }),
     ...(onMetrics === undefined ? {} : { onMetrics: (report, { workerEnv, ctx }) => onMetrics(report, workerEnv, ctx) }),
