@@ -1,6 +1,6 @@
 import type { Config, Route, Step } from './config.ts';
 import { dependencies } from './plan.ts';
-import { stepRequest, type StepRequest } from './request.ts';
+import { stepRequest, type Credentials, type StepRequest } from './request.ts';
 import { shape } from './shape.ts';
 import type { Values } from './render.ts';
 import { readResponse, type RouteError, type StepError, type StepErrorCode, type StepRead } from './response.ts';
@@ -62,7 +62,12 @@ export const defaultRouteTimeout = 10_000;
 export const retryBackoff = 100;
 
 /** What a route's templates read besides its steps. */
-export type RouteInput = { readonly request: unknown; readonly env: { readonly [name: string]: string } };
+export type RouteInput = {
+  readonly request: unknown;
+  readonly env: { readonly [name: string]: string };
+  /** The app's headers that `forward` auth sends on; templates never read them. */
+  readonly credentials?: Credentials;
+};
 
 export type StepFailure = { readonly step: string; readonly error: StepError };
 
@@ -156,7 +161,7 @@ export async function runSteps(config: Config, route: Route, input: RouteInput, 
       const startedAt = clock.now();
       const progress = { attempts: 0 };
       calling.set(name, { startedAt, progress });
-      const read = await call(config, step, values, options, controller.signal, deadline, progress);
+      const read = await call(config, step, values, input.credentials ?? {}, options, controller.signal, deadline, progress);
       const timing = { step: name, startMs: startedAt - began, durationMs: clock.now() - startedAt, attempts: progress.attempts };
       if (read.ok) {
         reports.set(name, { ...timing, outcome: 'ok' });
@@ -220,12 +225,13 @@ async function call(
   config: Config,
   step: Step,
   values: Values,
+  credentials: Credentials,
   options: RunOptions,
   signal: AbortSignal,
   deadline: number,
   progress: { attempts: number },
 ): Promise<StepRead> {
-  const built = stepRequest(config, step, values);
+  const built = stepRequest(config, step, values, credentials);
   if (!built.ok) return { ok: false, error: built.error };
   const clock = options.clock ?? platformClock;
   const timeout = step.timeout ?? config.upstreams[step.upstream]?.timeout ?? defaultStepTimeout;

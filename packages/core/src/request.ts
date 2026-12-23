@@ -1,4 +1,4 @@
-import type { Config, Method, Step } from './config.ts';
+import type { Auth, Config, Method, Step } from './config.ts';
 import { renderJson, renderPath, renderText, type Values } from './render.ts';
 
 /** What a step sends: header names are in lower case, and the body is JSON text. */
@@ -24,8 +24,26 @@ export function secretOf(name: string, values: Values): { readonly ok: true; rea
   return typeof value === 'string' ? { ok: true, value } : { ok: false, error: `the secret ${name} isn't set` };
 }
 
-/** Builds the request a step sends, from a validated config and the values its templates read. */
-export function stepRequest(config: Config, step: Step, values: Values): Built {
+/** The app's request headers that `forward` auth sends on, by lower-case name. Templates never read these. */
+export type Credentials = { readonly [name: string]: string };
+
+/** Where an upstream's auth puts its value, or undefined when it sends nothing for this request. */
+function authValue(auth: Auth | undefined, values: Values, credentials: Credentials):
+  | { readonly ok: true; readonly value?: { readonly in: 'header' | 'query'; readonly name: string; readonly text: string } }
+  | { readonly ok: false; readonly error: string } {
+  if (auth === undefined || auth.type === 'none') return { ok: true };
+  if (auth.type === 'forward') {
+    const text = Object.hasOwn(credentials, auth.header) ? credentials[auth.header] : undefined;
+    return text === undefined ? { ok: true } : { ok: true, value: { in: 'header', name: auth.header, text } };
+  }
+  const secret = secretOf(auth.type === 'bearer' ? auth.token.secret : auth.value.secret, values);
+  if (!secret.ok) return secret;
+  if (auth.type === 'bearer') return { ok: true, value: { in: 'header', name: 'authorization', text: `Bearer ${secret.value}` } };
+  return { ok: true, value: { in: auth.in, name: auth.in === 'header' ? auth.name.toLowerCase() : auth.name, text: secret.value } };
+}
+
+/** Builds the request a step sends, from a validated config, the values its templates read and the headers auth forwards. */
+export function stepRequest(config: Config, step: Step, values: Values, credentials: Credentials = {}): Built {
   const upstream = config.upstreams[step.upstream];
   if (upstream === undefined) return { ok: false, error: { code: 'missing_value', message: `unknown upstream "${step.upstream}"` } };
 
@@ -38,6 +56,13 @@ export function stepRequest(config: Config, step: Step, values: Values): Built {
     if (text.value !== undefined) url.searchParams.append(key, text.value);
   }
 
+  const auth = authValue(upstream.auth, values, credentials);
+  if (!auth.ok) return failed('auth', auth.error);
+  if (auth.value !== undefined && unsendable.test(auth.value.text)) {
+    return failed('auth', "the value has a line break or NUL, which a header can't hold", 'invalid_value');
+  }
+  if (auth.value?.in === 'query') url.searchParams.set(auth.value.name, auth.value.text);
+
   const headers: { [name: string]: string } = { accept: 'application/json' };
   for (const [where, written] of [['upstream headers', upstream.headers], ['headers', step.headers]] as const) {
     for (const [name, value] of Object.entries(written ?? {})) {
@@ -49,6 +74,8 @@ export function stepRequest(config: Config, step: Step, values: Values): Built {
       if (text.value !== undefined) headers[name.toLowerCase()] = text.value;
     }
   }
+
+  if (auth.value?.in === 'header') headers[auth.value.name] = auth.value.text;
 
   const body = step.body === undefined ? { ok: true as const, value: undefined } : renderJson(step.body, values);
   if (!body.ok) return failed('body', body.error);
