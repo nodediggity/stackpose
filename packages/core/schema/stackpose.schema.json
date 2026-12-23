@@ -19,11 +19,146 @@
             "type": "string",
             "pattern": "^[hH][tT][tT][pP][sS]?://[^?#]*$"
           },
+          "auth": {
+            "description": "How stackpose signs in to this upstream: none, forward, api-key or bearer.",
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "none"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "forward"
+                  },
+                  "header": {
+                    "description": "The app's request header to send on, to this upstream only.",
+                    "type": "string",
+                    "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+                    "not": {
+                      "enum": [
+                        "connection",
+                        "keep-alive",
+                        "te",
+                        "trailer",
+                        "transfer-encoding",
+                        "upgrade",
+                        "proxy-authorization",
+                        "proxy-authenticate",
+                        "host"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "type",
+                  "header"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "api-key"
+                  },
+                  "in": {
+                    "description": "Where the key goes.",
+                    "enum": [
+                      "header",
+                      "query"
+                    ]
+                  },
+                  "name": {
+                    "description": "The header or query name.",
+                    "type": "string"
+                  },
+                  "value": {
+                    "description": "The key.",
+                    "type": "object",
+                    "properties": {
+                      "secret": {
+                        "description": "The secret's name, as set with wrangler secret put.",
+                        "type": "string",
+                        "pattern": "^[A-Z][A-Z0-9_]*$"
+                      }
+                    },
+                    "required": [
+                      "secret"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "type",
+                  "in",
+                  "name",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "bearer"
+                  },
+                  "token": {
+                    "description": "Sent as authorization: Bearer <token>.",
+                    "type": "object",
+                    "properties": {
+                      "secret": {
+                        "description": "The secret's name, as set with wrangler secret put.",
+                        "type": "string",
+                        "pattern": "^[A-Z][A-Z0-9_]*$"
+                      }
+                    },
+                    "required": [
+                      "secret"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "type",
+                  "token"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
           "headers": {
-            "description": "Headers to send. Values may use ${...} references.",
+            "description": "Headers to send. Values may use ${...} references, or be { secret: NAME }.",
             "type": "object",
             "additionalProperties": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "secret": {
+                      "description": "The secret's name, as set with wrangler secret put.",
+                      "type": "string",
+                      "pattern": "^[A-Z][A-Z0-9_]*$"
+                    }
+                  },
+                  "required": [
+                    "secret"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             },
             "propertyNames": {
               "type": "string",
@@ -127,10 +262,28 @@
                   }
                 },
                 "headers": {
-                  "description": "Headers to send. Values may use ${...} references.",
+                  "description": "Headers to send. Values may use ${...} references, or be { secret: NAME }.",
                   "type": "object",
                   "additionalProperties": {
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "secret": {
+                            "description": "The secret's name, as set with wrangler secret put.",
+                            "type": "string",
+                            "pattern": "^[A-Z][A-Z0-9_]*$"
+                          }
+                        },
+                        "required": [
+                          "secret"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
                   },
                   "propertyNames": {
                     "type": "string",

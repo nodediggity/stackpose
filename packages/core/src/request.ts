@@ -17,6 +17,13 @@ export type Built = { readonly ok: true; readonly value: StepRequest } | { reado
 /** Line breaks and NUL, which no header value can hold. */
 const unsendable = /[\r\n\0]/;
 
+/** A secret's value, from the platform's text bindings. Only its name is ever put in an error. */
+export function secretOf(name: string, values: Values): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string } {
+  const env = values.env;
+  const value = typeof env === 'object' && env !== null && Object.hasOwn(env, name) ? (env as Record<string, unknown>)[name] : undefined;
+  return typeof value === 'string' ? { ok: true, value } : { ok: false, error: `the secret ${name} isn't set` };
+}
+
 /** Builds the request a step sends, from a validated config and the values its templates read. */
 export function stepRequest(config: Config, step: Step, values: Values): Built {
   const upstream = config.upstreams[step.upstream];
@@ -34,7 +41,7 @@ export function stepRequest(config: Config, step: Step, values: Values): Built {
   const headers: { [name: string]: string } = { accept: 'application/json' };
   for (const [where, written] of [['upstream headers', upstream.headers], ['headers', step.headers]] as const) {
     for (const [name, value] of Object.entries(written ?? {})) {
-      const text = renderText(value, values);
+      const text = typeof value === 'string' ? renderText(value, values) : secretOf(value.secret, values);
       if (!text.ok) return failed(`${where}.${name}`, text.error);
       if (text.value !== undefined && unsendable.test(text.value)) {
         return failed(`${where}.${name}`, "the value has a line break or NUL, which a header can't hold", 'invalid_value');

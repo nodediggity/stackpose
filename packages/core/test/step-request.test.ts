@@ -109,3 +109,26 @@ test("a header value with a line break or NUL fails the step, since a header can
   const fine = setup({ path: '/x', query: { q: '${request.query.q}' }, headers: { 'x-q': 'tab\there' } });
   assert.ok(stepRequest(fine.config, fine.step, { ...values, request: { ...values.request, query: { q: 'a\nb' } } }).ok);
 });
+
+test('a header written as { secret } sends the secret, from an upstream or a step', () => {
+  const request = built({ path: '/me', headers: { 'x-step-key': { secret: 'KEY' } } }, { headers: { 'x-api-key': { secret: 'KEY' } } });
+  assert.equal(request.headers['x-api-key'], 'k1');
+  assert.equal(request.headers['x-step-key'], 'k1');
+});
+
+test('a secret that is not set fails the step, naming the secret and no value', () => {
+  const { config, step } = setup({ path: '/me', headers: { 'x-key': { secret: 'MISSING_KEY' } } });
+  assert.deepEqual(stepRequest(config, step, values), {
+    ok: false,
+    error: { code: 'missing_value', message: "headers.x-key: the secret MISSING_KEY isn't set" },
+  });
+});
+
+test("a secret that isn't text, or only comes from Object's prototype, isn't set", () => {
+  const { config, step } = setup({ path: '/me', headers: { 'x-key': { secret: 'CACHE' } } });
+  const missing = (env: object) => stepRequest(config, step, { ...values, env });
+  assert.deepEqual(missing({ CACHE: { get() {} } }), { ok: false, error: { code: 'missing_value', message: "headers.x-key: the secret CACHE isn't set" } });
+  const prototyped = setup({ path: '/me', headers: { 'x-key': { secret: 'T' } } });
+  const env = Object.create({ T: 'inherited' }) as object;
+  assert.equal(stepRequest(prototyped.config, prototyped.step, { ...values, env }).ok, false);
+});
