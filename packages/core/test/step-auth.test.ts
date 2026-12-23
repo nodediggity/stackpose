@@ -100,3 +100,14 @@ test('an api-key with a line break in the query is percent-encoded, as any query
   const inQuery = sent({ type: 'api-key', in: 'query', name: 'key', value: { secret: 'API_KEY' } }, {}, { env: { API_KEY: 'k\nx' } });
   assert.equal(inQuery.url, 'https://api.example.com/me?fields=name&key=k%0Ax');
 });
+
+test('oauth2-client-credentials sends the token it is given as a bearer token, and fails without one', () => {
+  const oauth2 = { type: 'oauth2-client-credentials', tokenUrl: 'https://auth.example.com/token', clientId: { secret: 'ID' }, clientSecret: { secret: 'SECRET' } };
+  const config = configWith(oauth2);
+  const step = config.routes[0]?.steps.me;
+  assert.ok(step);
+  const values = { request: { params: {}, query: {}, headers: {} }, env };
+  const built = stepRequest(config, step, values, {}, 'tok-1');
+  assert.equal(built.ok && built.value.headers.authorization, 'Bearer tok-1');
+  assert.deepEqual(stepRequest(config, step, values), { ok: false, error: { code: 'missing_value', message: 'auth: no access token was fetched' } });
+});

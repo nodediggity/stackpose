@@ -28,11 +28,13 @@ export function secretOf(name: string, values: Values): { readonly ok: true; rea
 export type Credentials = { readonly [name: string]: string };
 
 /** Where an upstream's auth puts its value, or undefined when it sends nothing for this request. */
-function authValue(auth: Auth | undefined, values: Values, credentials: Credentials):
+function authValue(auth: Auth | undefined, values: Values, credentials: Credentials, token: string | undefined):
   | { readonly ok: true; readonly value?: { readonly in: 'header' | 'query'; readonly name: string; readonly text: string } }
   | { readonly ok: false; readonly error: string } {
-  // oauth2-client-credentials is validated but not sent yet.
-  if (auth === undefined || auth.type === 'none' || auth.type === 'oauth2-client-credentials') return { ok: true };
+  if (auth === undefined || auth.type === 'none') return { ok: true };
+  if (auth.type === 'oauth2-client-credentials') {
+    return token === undefined ? { ok: false, error: 'no access token was fetched' } : { ok: true, value: { in: 'header', name: 'authorization', text: `Bearer ${token}` } };
+  }
   if (auth.type === 'forward') {
     const text = Object.hasOwn(credentials, auth.header) ? credentials[auth.header] : undefined;
     return text === undefined ? { ok: true } : { ok: true, value: { in: 'header', name: auth.header, text } };
@@ -43,8 +45,11 @@ function authValue(auth: Auth | undefined, values: Values, credentials: Credenti
   return { ok: true, value: { in: auth.in, name: auth.in === 'header' ? auth.name.toLowerCase() : auth.name, text: secret.value } };
 }
 
-/** Builds the request a step sends, from a validated config, the values its templates read and the headers auth forwards. */
-export function stepRequest(config: Config, step: Step, values: Values, credentials: Credentials = {}): Built {
+/**
+ * Builds the request a step sends, from a validated config, the values its templates read, the headers auth forwards
+ * and, for an upstream that signs in with OAuth2, the access token fetched for it.
+ */
+export function stepRequest(config: Config, step: Step, values: Values, credentials: Credentials = {}, token?: string): Built {
   const upstream = config.upstreams[step.upstream];
   if (upstream === undefined) return { ok: false, error: { code: 'missing_value', message: `unknown upstream "${step.upstream}"` } };
 
@@ -57,7 +62,7 @@ export function stepRequest(config: Config, step: Step, values: Values, credenti
     if (text.value !== undefined) url.searchParams.append(key, text.value);
   }
 
-  const auth = authValue(upstream.auth, values, credentials);
+  const auth = authValue(upstream.auth, values, credentials, token);
   if (!auth.ok) return failed('auth', auth.error);
   if (auth.value?.in === 'header' && unsendable.test(auth.value.text)) {
     return failed('auth', "the value has a line break or NUL, which a header can't hold", 'invalid_value');

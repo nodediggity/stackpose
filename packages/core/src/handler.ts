@@ -1,6 +1,7 @@
 import type { Config } from './config.ts';
 import { readRequest } from './incoming.ts';
 import { routeTable } from './routes.ts';
+import { tokenCache } from './token.ts';
 import type { RouteErrorCode, StepErrorCode } from './response.ts';
 import { cancelled, platformClock, runRoute, type Clock, type Fetch, type RouteFailure, type StepReport } from './run.ts';
 
@@ -131,6 +132,8 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
   const authForwarded = [...new Set(Object.values(config.upstreams).flatMap((upstream) => (upstream.auth?.type === 'forward' ? [upstream.auth.header] : [])))];
   const healthPath = options.healthPath === undefined ? '/__stackpose/health' : options.healthPath;
   const clock = options.clock ?? platformClock;
+  // Access tokens for upstreams that sign in with OAuth2, kept for the handler's life: on Workers, the isolate's.
+  const tokens = tokenCache({ fetch: options.fetch, clock, ...(options.limits?.upstreamBytes === undefined ? {} : { maxBytes: options.limits.upstreamBytes }) });
   const log = options.log === undefined ? (line: string) => console.warn(line) : options.log;
   /** What answering a request found out, for its metrics. */
   type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; health?: true; routeFailed?: true; thrown?: string };
@@ -163,7 +166,7 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
       const value = request.headers.get(name);
       if (value !== null) credentials[name] = value;
     }
-    const run = await runRoute(config, found.route, { request: read.value, env, credentials }, { ...options, signal: request.signal, ...(options.limits?.upstreamBytes === undefined ? {} : { upstreamBytes: options.limits.upstreamBytes }) });
+    const run = await runRoute(config, found.route, { request: read.value, env, credentials }, { ...options, tokens, signal: request.signal, ...(options.limits?.upstreamBytes === undefined ? {} : { upstreamBytes: options.limits.upstreamBytes }) });
     seen.steps = run.steps;
     if (!run.ok && run.failure.step === undefined) seen.routeFailed = true;
     if (!run.ok) return fail(failureStatus[run.failure.error.code], run.failure, timing(run.steps));
