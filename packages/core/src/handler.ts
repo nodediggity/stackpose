@@ -60,6 +60,7 @@ export const failureStatus: { readonly [code in StepErrorCode | RouteErrorCode]:
   upstream_unreachable: 502,
   upstream_invalid_response: 502,
   upstream_too_large: 502,
+  upstream_auth_failed: 502,
   missing_value: 502,
   invalid_value: 502,
   empty_response: 502,

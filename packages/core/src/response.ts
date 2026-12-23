@@ -7,6 +7,7 @@ export type StepErrorCode =
   | 'upstream_unreachable'
   | 'upstream_invalid_response'
   | 'upstream_too_large'
+  | 'upstream_auth_failed'
   | 'missing_value'
   | 'invalid_value';
 
