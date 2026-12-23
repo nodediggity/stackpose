@@ -139,15 +139,23 @@ test('the real system starts a process and gives its exit code', async () => {
 
 test('the real system sees a save, even by an editor that replaces the file', async (t) => {
   const dir = await folder({ 'stackpose.yaml': 'a' });
-  let saved: () => void = () => {};
-  const save = new Promise<void>((resolve) => (saved = resolve));
-  const unwatch = nodeSystem.watch(join(dir, 'stackpose.yaml'), async () => saved());
+  let seen = false;
+  const unwatch = nodeSystem.watch(join(dir, 'stackpose.yaml'), async () => {
+    seen = true;
+  });
   // Runs even when the test times out, so a watch that never fires can't keep the run alive.
-  t.after(unwatch);
+  let stopped = false;
+  t.after(() => {
+    stopped = true;
+    unwatch();
+  });
   await writeFile(join(dir, 'other.txt'), 'not the config');
-  await writeFile(join(dir, 'stackpose.yaml.tmp'), 'b');
-  await rename(join(dir, 'stackpose.yaml.tmp'), join(dir, 'stackpose.yaml'));
-  await save;
+  // macOS can miss a change made just after a watch starts, so the editor saves again until one is seen.
+  for (let save = 0; !seen && !stopped; save += 1) {
+    await writeFile(join(dir, 'stackpose.yaml.tmp'), `b${save}`);
+    await rename(join(dir, 'stackpose.yaml.tmp'), join(dir, 'stackpose.yaml'));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
 });
 
 test('watching takes the folder, keeps to the config, and gives one call per burst', async () => {
