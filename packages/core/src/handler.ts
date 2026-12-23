@@ -1,3 +1,4 @@
+import { cacheKey, configHash, expiresHeader, type ResponseCache } from './cache.ts';
 import type { Config, Route } from './config.ts';
 import { readRequest } from './incoming.ts';
 import { routeTable } from './routes.ts';
@@ -27,6 +28,10 @@ export type HandlerOptions<Context extends HandleContext = HandleContext> = {
   readonly log?: ((line: string) => void) | null;
   /** The most, in bytes, a request's body may hold (1 MB unless set) and an upstream's response body (5 MB). */
   readonly limits?: { readonly requestBytes?: number; readonly upstreamBytes?: number };
+  /** Where routes with `cache` keep their answers, such as Workers' `caches.default`. Without one, nothing is kept. */
+  readonly cache?: ResponseCache;
+  /** The time in milliseconds since 1970, for when kept answers expire: `Date.now` unless set. */
+  readonly wallClock?: () => number;
 };
 
 /**
@@ -41,6 +46,8 @@ export type RequestMetrics = {
   readonly code?: string;
   /** For a route with versions: the range that answered, or `null` when none did. */
   readonly version?: string | null;
+  /** For a route with `cache`, when a cache was given: whether the answer was kept from before. */
+  readonly cache?: 'hit' | 'miss';
   readonly steps: readonly StepReport[];
 };
 
@@ -150,8 +157,10 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     ),
   );
   /** What answering a request found out, for its metrics. */
-  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; version?: string | null; health?: true; routeFailed?: true; thrown?: string };
-  const answer = async (request: Request, env: HandleContext['env'], seen: Seen, began: number): Promise<Response> => {
+  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; version?: string | null; cache?: 'hit' | 'miss'; health?: true; routeFailed?: true; thrown?: string };
+  const wallClock = options.wallClock ?? Date.now;
+  let hashed: Promise<string> | undefined;
+  const answer = async (request: Request, env: HandleContext['env'], seen: Seen, began: number, keep: (promise: Promise<unknown>) => void): Promise<Response> => {
     const fail = (status: number, failure: Parameters<typeof errorResponse>[1], headers?: { readonly [name: string]: string }) => {
       seen.code = failure.error.code;
       return errorResponse(status, failure, headers);
@@ -192,6 +201,30 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     }
     const timing = (steps: readonly StepReport[]): Record<string, string> =>
       options.serverTiming === false ? {} : { 'server-timing': serverTiming(steps, clock.now() - began) };
+    const { cache } = options;
+    const caching = found.route.cache;
+    let key: string | undefined;
+    if (cache !== undefined && caching !== undefined) {
+      hashed ??= configHash(config);
+      key = await cacheKey({
+        config: await hashed,
+        route: `${found.route.method} ${found.route.path}`,
+        url: new URL(request.url),
+        headers: request.headers,
+        vary: caching.vary ?? [],
+        ...(seen.version === undefined || seen.version === null ? {} : { range: seen.version }),
+      });
+      seen.cache = 'miss';
+      const kept = await cache.match(key).catch(ignore);
+      if (kept !== undefined && Number(kept.headers.get(expiresHeader)) > wallClock()) {
+        seen.cache = 'hit';
+        const shown = options.serverTiming === false ? {} : { 'server-timing': `cache;desc=hit, total;dur=${Math.round(clock.now() - began)}` };
+        return new Response(await kept.text(), { status: 200, headers: { 'content-type': jsonType, 'cache-control': 'no-store', 'x-stackpose-cache': 'hit', ...shown } });
+      }
+      // Not awaited: cancelling a body can wait on others reading the same stream.
+      void kept?.body?.cancel().catch(ignore);
+    }
+    const missed: Record<string, string> = seen.cache === 'miss' ? { 'x-stackpose-cache': 'miss' } : {};
     const read = await whileWanted(request.signal, readRequest(request, found.params, forwarded, options.limits?.requestBytes));
     if (read === undefined) return fail(failureStatus.cancelled, cancelled, timing([]));
     if (!read.ok) return fail(read.error.code === 'request_too_large' ? 413 : 400, read, timing([]));
@@ -203,9 +236,18 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     const run = await runRoute(config, route, { request: read.value, env, credentials }, { ...options, tokens, signal: request.signal, ...(options.limits?.upstreamBytes === undefined ? {} : { upstreamBytes: options.limits.upstreamBytes }) });
     seen.steps = run.steps;
     if (!run.ok && run.failure.step === undefined) seen.routeFailed = true;
-    if (!run.ok) return fail(failureStatus[run.failure.error.code], run.failure, timing(run.steps));
-    const headers: Record<string, string> = { 'content-type': jsonType, 'cache-control': 'no-store', ...timing(run.steps) };
-    if (run.partial.length === 0) return new Response(JSON.stringify(run.value), { status: 200, headers });
+    if (!run.ok) return fail(failureStatus[run.failure.error.code], run.failure, { ...timing(run.steps), ...missed });
+    const headers: Record<string, string> = { 'content-type': jsonType, 'cache-control': 'no-store', ...timing(run.steps), ...missed };
+    if (run.partial.length === 0) {
+      const body = JSON.stringify(run.value);
+      if (cache !== undefined && caching !== undefined && key !== undefined) {
+        const stored = new Response(body, {
+          headers: { 'content-type': jsonType, 'cache-control': `max-age=${Math.ceil(caching.ttl / 1000)}`, [expiresHeader]: String(wallClock() + caching.ttl) },
+        });
+        keep(cache.put(key, stored).catch(ignore));
+      }
+      return new Response(body, { status: 200, headers });
+    }
     headers['x-stackpose-partial'] = 'true';
     const isMap = typeof run.value === 'object' && run.value !== null && !Array.isArray(run.value);
     const body = isMap ? { ...run.value, _errors: run.partial } : run.value;
@@ -217,7 +259,8 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     const seen: Seen = { route: null, steps: [] };
     let response: Response;
     try {
-      response = await answer(request, env, seen, began);
+      // Work that finishes after the response, such as keeping it in the cache. Without waitUntil, it still runs.
+      response = await answer(request, env, seen, began, (promise) => context.waitUntil?.(promise));
     } catch (error) {
       // A bug in stackpose. Its message could hold values from the request, so only its name is kept.
       seen.code = 'internal';
@@ -233,6 +276,7 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
         durationMs: clock.now() - began,
         ...(code === undefined ? {} : { code }),
         ...(seen.version === undefined ? {} : { version: seen.version }),
+        ...(seen.cache === undefined ? {} : { cache: seen.cache }),
         steps,
       });
       try {
