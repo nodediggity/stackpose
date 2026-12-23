@@ -34,17 +34,37 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  # A project made with stackpose init from the packed packages, run on the
+  # real Workers runtime under stackpose dev.
+  starter:
+    name: Starter project on workerd
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # The starter's own floor is Wrangler's, Node 22.19, so this takes the latest 22.
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run check:starter
+
   # The one check the main ruleset requires, whatever the matrix becomes.
   test:
     name: test
-    needs: build-and-test
+    needs: [build-and-test, starter]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Fail unless every build passed
+      - name: Fail unless every build and the starter passed
         env:
-          RESULT: ${{ needs.build-and-test.result }}
+          BUILDS: ${{ needs.build-and-test.result }}
+          STARTER: ${{ needs.starter.result }}
         run: |
-          echo "build-and-test: $RESULT"
-          [ "$RESULT" = success ]
+          echo "build-and-test: $BUILDS, starter: $STARTER"
+          [ "$BUILDS" = success ] && [ "$STARTER" = success ]
