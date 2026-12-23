@@ -1,4 +1,4 @@
-import type { Config, Route, RouteVersion } from './config.ts';
+import type { Config, Route } from './config.ts';
 import { readRequest } from './incoming.ts';
 import { routeTable } from './routes.ts';
 import { tokenCache } from './token.ts';
@@ -140,8 +140,15 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
   const log = options.log === undefined ? (line: string) => console.warn(line) : options.log;
   const versionHeader = config.versionHeader ?? 'x-app-version';
   const fallbackVersion = config.missingVersion === 'default' && config.defaultVersion !== undefined ? parseAppVersion(config.defaultVersion) : undefined;
-  // Each versioned route's ranges, read once. Validation has checked every one.
-  const ranges = new Map<Route, readonly { readonly version: RouteVersion; readonly range: Range }[]>(config.routes.flatMap((route) => (route.versions === undefined ? [] : [[route, route.versions.map((version) => ({ version, range: rangeOf(version.range) }))] as const])));
+  // Each versioned route's ranges, read once, with what each version runs, built once so its step plan is worked
+  // out once too. Validation has checked every range.
+  const ranges = new Map<Route, readonly { readonly range: string; readonly matches: Range; readonly runs: RunnableRoute }[]>(
+    config.routes.flatMap((route) =>
+      route.versions === undefined
+        ? []
+        : [[route, route.versions.map((version) => ({ range: version.range, matches: rangeOf(version.range), runs: { steps: version.steps, respond: version.respond, ...(route.timeout === undefined ? {} : { timeout: route.timeout }) } }))] as const],
+    ),
+  );
   /** What answering a request found out, for its metrics. */
   type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; version?: string | null; health?: true; routeFailed?: true; thrown?: string };
   const answer = async (request: Request, env: HandleContext['env'], seen: Seen, began: number): Promise<Response> => {
@@ -176,12 +183,12 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
         const message = sent === null ? `the ${versionHeader} header is missing` : `the ${versionHeader} header isn't a version`;
         return fail(400, { error: { code: 'invalid_app_version', message } });
       }
-      const chosen = versions.find((each) => inRange(each.range, version));
+      const chosen = versions.find((each) => inRange(each.matches, version));
       if (chosen === undefined) {
         return fail(400, { error: { code: 'unsupported_app_version', message: `no version of this route serves app version ${version.join('.')}` } });
       }
-      seen.version = chosen.version.range;
-      route = { ...chosen.version, ...(found.route.timeout === undefined ? {} : { timeout: found.route.timeout }) };
+      seen.version = chosen.range;
+      route = chosen.runs;
     }
     const timing = (steps: readonly StepReport[]): Record<string, string> =>
       options.serverTiming === false ? {} : { 'server-timing': serverTiming(steps, clock.now() - began) };
