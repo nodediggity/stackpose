@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
-import { formatPath, stepSets, validateConfig, type Config } from '@stackpose/core';
+import { formatPath, openApi, stepSets, validateConfig, type Config } from '@stackpose/core';
 import { exit, type Io } from './io.ts';
 import { parseYaml, type Position } from './yaml.ts';
 
@@ -13,38 +13,62 @@ export async function validateFile(file: string, io: Io): Promise<number> {
   return exit.ok;
 }
 
-/** Checks a config and, when it has no problems, writes it as JSON. */
-export async function buildFile(file: string, out: string | undefined, io: Io): Promise<number> {
-  const checked = await check(file, io);
-  if (!checked.ok) return checked.code;
-  return build(file, out, checked, io);
-}
+/** What to build: the config, where its JSON goes, and where the OpenAPI document goes, for which app version. */
+export type BuildRequest = { readonly file: string; readonly out?: string; readonly openapi?: string; readonly appVersion?: string };
 
-/**
- * Writes the config as written, as JSON, for the Worker to bundle: beside the
- * config by default, or to `out`, relative to the working folder. The JSON
- * goes to a temporary file first, so a failed build never leaves half a file.
- */
-async function build(file: string, out: string | undefined, checked: Valid, io: Io): Promise<number> {
+/** Checks a config and, when it has no problems, writes it as JSON, and the OpenAPI document when asked. */
+export async function buildFile(request: BuildRequest, io: Io): Promise<number> {
+  const { file, out } = request;
   const target = out === undefined ? resolve(io.cwd, dirname(file), '.stackpose', 'config.json') : resolve(io.cwd, out);
-  const shown = relative(io.cwd, target);
   if (target === resolve(io.cwd, file)) {
     io.stderr(`✗ --out would overwrite ${file}, the config it's built from\n`);
     return exit.failed;
   }
-  const temporary = join(dirname(target), `.config-${randomUUID()}.tmp`);
+  const document = request.openapi === undefined ? undefined : resolve(io.cwd, request.openapi);
+  if (document === resolve(io.cwd, file)) {
+    io.stderr(`✗ --openapi would overwrite ${file}, the config it's built from\n`);
+    return exit.failed;
+  }
+  if (document === target) {
+    io.stderr(`✗ --openapi would overwrite ${relative(io.cwd, target)}, the build\n`);
+    return exit.failed;
+  }
+  const checked = await check(file, io);
+  if (!checked.ok) return checked.code;
+  if (!(await writeWhole(target, checked.value, io))) return exit.failed;
+  io.stdout(`✓ built ${file} -> ${relative(io.cwd, target)} (${summary(checked.config)})\n`);
+  if (document === undefined) return exit.ok;
+
+  const made = openApi(checked.config, request.appVersion === undefined ? {} : { appVersion: request.appVersion });
+  if (!made.ok) {
+    io.stderr(`✗ ${made.message}\n`);
+    return exit.failed;
+  }
+  if (!(await writeWhole(document, made.document, io))) return exit.failed;
+  const paths = Object.values(made.document.paths as { readonly [path: string]: object });
+  const operations = paths.reduce((total, methods) => total + Object.keys(methods).length, 0);
+  const forVersion = request.appVersion === undefined ? '' : ` for app version ${request.appVersion}`;
+  io.stdout(`✓ wrote the OpenAPI document${forVersion} -> ${relative(io.cwd, document)} (${count(operations, 'operation')})\n`);
+  return exit.ok;
+}
+
+/**
+ * Writes a value as JSON to `target`, making its folders. The JSON goes to a temporary file first, so a failed write
+ * never leaves half a file. The config is written as written, for the Worker to bundle.
+ */
+async function writeWhole(target: string, value: unknown, io: Io): Promise<boolean> {
+  const temporary = join(dirname(target), `.stackpose-${randomUUID()}.tmp`);
   try {
     await mkdir(dirname(target), { recursive: true });
-    await writeFile(temporary, `${JSON.stringify(checked.value, null, 2)}\n`);
+    await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`);
     await rename(temporary, target);
+    return true;
   } catch (error) {
     // Cleaning up can fail for the same reason the write did, as when the folder is a file.
     await rm(temporary, { force: true }).catch(() => undefined);
-    io.stderr(`✗ can't write ${shown} (${(error as NodeJS.ErrnoException).code ?? 'unknown error'})\n`);
-    return exit.failed;
+    io.stderr(`✗ can't write ${relative(io.cwd, target)} (${(error as NodeJS.ErrnoException).code ?? 'unknown error'})\n`);
+    return false;
   }
-  io.stdout(`✓ built ${file} -> ${shown} (${summary(checked.config)})\n`);
-  return exit.ok;
 }
 
 type Valid = { readonly ok: true; readonly config: Config; readonly value: unknown };
