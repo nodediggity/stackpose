@@ -58,7 +58,7 @@ export function stepRequest(config: Config, step: Step, values: Values, credenti
 
   const auth = authValue(upstream.auth, values, credentials);
   if (!auth.ok) return failed('auth', auth.error);
-  if (auth.value !== undefined && unsendable.test(auth.value.text)) {
+  if (auth.value?.in === 'header' && unsendable.test(auth.value.text)) {
     return failed('auth', "the value has a line break or NUL, which a header can't hold", 'invalid_value');
   }
   if (auth.value?.in === 'query') url.searchParams.set(auth.value.name, auth.value.text);

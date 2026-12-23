@@ -95,3 +95,8 @@ test("forward never sends a credential that only comes from Object's prototype",
   const credentials = Object.create({ authorization: 'Bearer inherited' }) as { readonly [name: string]: string };
   assert.equal(sent({ type: 'forward', header: 'authorization' }, credentials).headers.authorization, undefined);
 });
+
+test('an api-key with a line break in the query is percent-encoded, as any query value is', () => {
+  const inQuery = sent({ type: 'api-key', in: 'query', name: 'key', value: { secret: 'API_KEY' } }, {}, { env: { API_KEY: 'k\nx' } });
+  assert.equal(inQuery.url, 'https://api.example.com/me?fields=name&key=k%0Ax');
+});
