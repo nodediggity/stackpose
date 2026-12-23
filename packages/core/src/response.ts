@@ -15,6 +15,24 @@ export type StepErrorCode =
 /** The ways a route can fail by itself, with no step to blame. */
 export type RouteErrorCode = 'budget_exceeded' | 'cancelled' | 'empty_response';
 
+/**
+ * The status the app gets for each failure. An upstream that failed gives 502, and running out
+ * of time gives 504. 499 is for metrics only: the caller has gone, so no app sees it.
+ */
+export const failureStatus: { readonly [code in StepErrorCode | RouteErrorCode]: number } = {
+  upstream_status: 502,
+  upstream_unreachable: 502,
+  upstream_invalid_response: 502,
+  upstream_too_large: 502,
+  upstream_auth_failed: 502,
+  missing_value: 502,
+  invalid_value: 502,
+  empty_response: 502,
+  upstream_timeout: 504,
+  budget_exceeded: 504,
+  cancelled: 499,
+};
+
 /** Why a step failed, with the upstream's status when it answered. */
 export type StepError = { readonly code: StepErrorCode; readonly message: string; readonly status?: number };
 
