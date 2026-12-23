@@ -3,7 +3,7 @@ import { defaultUpstreamBytes, megabytes, readLimited } from './limits.ts';
 import { secretOf } from './request.ts';
 import type { Values } from './render.ts';
 import type { StepError } from './response.ts';
-import type { Fetch } from './run.ts';
+import type { Clock, Fetch } from './run.ts';
 
 /** An upstream's auth when it signs in with OAuth2 client credentials. */
 export type OAuth2 = Extract<Auth, { readonly type: 'oauth2-client-credentials' }>;
@@ -87,4 +87,85 @@ function formEncode(text: string): string {
 
 function failed(message: string): TokenResult {
   return { ok: false, error: { code: 'upstream_auth_failed', message } };
+}
+
+/** How long a token without `expires_in` is used, as it says nothing of when it expires. */
+export const defaultTokenLife = 300_000;
+
+/** A token is renewed this long before it expires, or at half its life when that's sooner. */
+export const tokenRenewal = 60_000;
+
+/**
+ * Access tokens, kept in memory for the life of the isolate. Keyed by upstream and client ID, so a rotated client ID
+ * never reuses an old token. Requests that need a token while one is fetched share that fetch; a failure isn't kept.
+ */
+export type TokenCache = {
+  readonly get: (
+    upstream: string,
+    auth: OAuth2,
+    values: Values,
+    options: { readonly timeout: number; readonly signal: AbortSignal },
+  ) => Promise<TokenResult>;
+  /** Forgets the upstream's token if it's still `token`, as after the upstream refused it. */
+  readonly drop: (upstream: string, token: string) => void;
+};
+
+type Entry =
+  | { readonly upstream: string; readonly token: string; readonly usableUntil: number }
+  | { readonly upstream: string; readonly pending: Promise<TokenResult> };
+
+export function tokenCache(options: { readonly fetch: Fetch; readonly clock: Clock; readonly maxBytes?: number }): TokenCache {
+  const entries = new Map<string, Entry>();
+  const { clock } = options;
+
+  function fetchToken(key: string, upstream: string, auth: OAuth2, values: Values, timeout: number): Promise<TokenResult> {
+    const startedAt = clock.now();
+    const timer = new AbortController();
+    const controller = new AbortController();
+    void clock.wait(timeout, timer.signal).then(() => {
+      if (!timer.signal.aborted) controller.abort(new DOMException('the token request timed out', 'TimeoutError'));
+    });
+    const pending = requestToken(auth, values, { fetch: options.fetch, signal: controller.signal, ...(options.maxBytes === undefined ? {} : { maxBytes: options.maxBytes }) })
+      .then((result) => {
+        timer.abort();
+        if (entries.get(key) === entry) {
+          if (result.ok) {
+            const life = result.value.expiresIn;
+            const usableFor = life === undefined ? defaultTokenLife : life - Math.min(tokenRenewal, life / 2);
+            entries.set(key, { upstream, token: result.value.token, usableUntil: startedAt + usableFor });
+          } else {
+            entries.delete(key);
+          }
+        }
+        return result;
+      });
+    const entry: Entry = { upstream, pending };
+    entries.set(key, entry);
+    return pending;
+  }
+
+  return {
+    get(upstream, auth, values, { timeout, signal }) {
+      const id = secretOf(auth.clientId.secret, values);
+      if (!id.ok) return Promise.resolve({ ok: false, error: { code: 'missing_value', message: id.error } });
+      const key = JSON.stringify([upstream, id.value]);
+      const entry = entries.get(key);
+      if (entry !== undefined && 'token' in entry && clock.now() < entry.usableUntil) return Promise.resolve({ ok: true, value: { token: entry.token } });
+      const pending = entry !== undefined && 'pending' in entry ? entry.pending : fetchToken(key, upstream, auth, values, timeout);
+      return new Promise<TokenResult>((resolve) => {
+        const stop = () => resolve(failed('the token request timed out'));
+        if (signal.aborted) return stop();
+        signal.addEventListener('abort', stop, { once: true });
+        void pending.then((result) => {
+          signal.removeEventListener('abort', stop);
+          resolve(result);
+        });
+      });
+    },
+    drop(upstream, token) {
+      for (const [key, entry] of entries) {
+        if (entry.upstream === upstream && 'token' in entry && entry.token === token) entries.delete(key);
+      }
+    },
+  };
 }
