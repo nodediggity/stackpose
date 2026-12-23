@@ -53,18 +53,68 @@ jobs:
       - run: npm run build
       - run: npm run check:starter
 
+  # The GitHub Action from this checkout, on a project made from the packed
+  # packages: once on its valid config, and once on a config with a problem.
+  action:
+    name: The Action on a starter project
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/make-starter.ts "$RUNNER_TEMP/action"
+      - name: Run the Action on the valid project
+        id: good
+        uses: ./action
+        with:
+          working-directory: ${{ runner.temp }}/action/app
+          openapi: openapi.json
+      - name: Check its outputs
+        env:
+          CONFIG_JSON: ${{ steps.good.outputs.config-json }}
+          OPENAPI: ${{ steps.good.outputs.openapi }}
+        run: |
+          echo "config-json: $CONFIG_JSON"
+          echo "openapi: $OPENAPI"
+          node -e 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))' "$CONFIG_JSON"
+          node -e 'const d = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); if (d.openapi !== "3.1.0") process.exit(1)' "$OPENAPI"
+      - name: Give the config a problem
+        run: |
+          sed -i 's/upstream: placeholder$/upstream: placehold/' "$RUNNER_TEMP/action/app/stackpose.yaml"
+          grep -c 'upstream: placehold$' "$RUNNER_TEMP/action/app/stackpose.yaml"
+      - name: Run the Action on the project with a problem
+        id: broken
+        continue-on-error: true
+        uses: ./action
+        with:
+          working-directory: ${{ runner.temp }}/action/app
+      - name: Fail unless the problem failed the Action
+        env:
+          OUTCOME: ${{ steps.broken.outcome }}
+        run: |
+          echo "outcome: $OUTCOME"
+          [ "$OUTCOME" = failure ]
+
   # The one check the main ruleset requires, whatever the matrix becomes.
   test:
     name: test
-    needs: [build-and-test, starter]
+    needs: [build-and-test, starter, action]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Fail unless every build and the starter passed
+      - name: Fail unless every build, the starter and the Action passed
         env:
           BUILDS: ${{ needs.build-and-test.result }}
           STARTER: ${{ needs.starter.result }}
+          ACTION: ${{ needs.action.result }}
         run: |
-          echo "build-and-test: $BUILDS, starter: $STARTER"
-          [ "$BUILDS" = success ] && [ "$STARTER" = success ]
+          echo "build-and-test: $BUILDS, starter: $STARTER, action: $ACTION"
+          [ "$BUILDS" = success ] && [ "$STARTER" = success ] && [ "$ACTION" = success ]
