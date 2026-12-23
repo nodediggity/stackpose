@@ -67,3 +67,21 @@ test("problems are matched on validate's output and the matcher is removed after
   assert.match(validate.run, /::remove-matcher owner=stackpose::/);
   assert.equal(validate.env.MATCHER, '${{ github.action_path }}/stackpose-problems.json');
 });
+
+test('our CI runs the Action from the checkout, on a valid project and on one with a problem', () => {
+  const ci = parse(readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8'));
+  const job = ci.jobs.action;
+  assert.ok(job, 'ci.yml has an action job');
+  const uses: Record<string, any>[] = job.steps.filter((step: Record<string, any>) => step.uses === './action');
+  assert.equal(uses.length, 2);
+  const [good, broken] = uses;
+  assert.equal(good!['continue-on-error'], undefined);
+  assert.equal(good!.with.openapi, 'openapi.json');
+  assert.equal(broken!['continue-on-error'], true);
+  const checks = job.steps.map((step: Record<string, any>) => `${JSON.stringify(step.env ?? {})} ${step.run ?? ''}`).join('\n');
+  assert.match(checks, new RegExp(`steps\\.${good!.id}\\.outputs\\.config-json`));
+  assert.match(checks, new RegExp(`steps\\.${good!.id}\\.outputs\\.openapi`));
+  assert.match(checks, new RegExp(`steps\\.${broken!.id}\\.outcome`));
+  assert.ok(ci.jobs.test.needs.includes('action'), 'the required test job waits for it');
+  assert.match(JSON.stringify(ci.jobs.test.steps), /needs\.action\.result/);
+});
