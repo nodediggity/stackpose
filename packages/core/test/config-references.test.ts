@@ -169,3 +169,23 @@ test("dots that aren't a whole segment, or are in the query, are fine in a step'
   const result = validateConfig(inRoute({ steps: { ...steps, user: { upstream: 'api', path: '/me' } } }));
   assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.problems));
 });
+
+test("a field of a text step can't be read, in a template, respond or a $map; the whole step can", () => {
+  const route = (steps: Record<string, unknown>, respond: unknown) => ({ ...minimal(), routes: [{ path: '/home', steps, respond }] });
+  const page = { upstream: 'api', path: '/terms', parse: 'text' };
+  assert.deepEqual(
+    problemsOf(
+      route(
+        { page, next: { upstream: 'api', path: '/after/${page.id}', query: { all: '${page}' } } },
+        { title: '$page.title', whole: '$page', items: { $map: '$page.items', to: '$.id' }, first: { $first: '$page[0]' } },
+      ),
+    ),
+    [
+      { path: at('next', 'path'), message: '${page.id} reads a field of page, which is read as text', hint: 'read the whole step as ${page}, or remove parse: text' },
+      { path: ['routes', 0, 'respond', 'title'], message: '$page.title reads a field of page, which is read as text', hint: 'read the whole step as $page, or remove parse: text' },
+      { path: ['routes', 0, 'respond', 'items', '$map'], message: '$page.items reads a field of page, which is read as text', hint: 'read the whole step as $page, or remove parse: text' },
+      { path: ['routes', 0, 'respond', 'first', '$first'], message: '$page[0] reads a field of page, which is read as text', hint: 'read the whole step as $page, or remove parse: text' },
+    ],
+  );
+  assert.equal(validateConfig(route({ page }, { text: '$page' })).ok, true);
+});
