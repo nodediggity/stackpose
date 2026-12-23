@@ -5,6 +5,7 @@
   "license": "MIT",
   "author": "Gordon Smith",
   "type": "module",
+  "bin": { "stackpose": "dist/bin.js" },
   "engines": { "node": ">=22.18" },
   "exports": {
     ".": {
