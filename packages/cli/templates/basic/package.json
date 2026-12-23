@@ -1,0 +1,20 @@
+{
+  "name": "__NAME__",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.19" },
+  "scripts": {
+    "validate": "stackpose validate",
+    "build": "stackpose build",
+    "dev": "stackpose dev",
+    "deploy": "stackpose build && wrangler deploy"
+  },
+  "dependencies": {
+    "@stackpose/cloudflare": "__VERSION__",
+    "@stackpose/core": "__VERSION__"
+  },
+  "devDependencies": {
+    "@stackpose/cli": "__VERSION__",
+    "wrangler": "^4.177.0"
+  }
+}

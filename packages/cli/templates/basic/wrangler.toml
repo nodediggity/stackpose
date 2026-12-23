@@ -1,0 +1,11 @@
+name = "__NAME__"
+main = "src/worker.ts"
+compatibility_date = "2026-12-17"
+
+# Run the Worker near your upstreams rather than near the caller. A backend for
+# frontends mostly waits on upstream calls, so this usually cuts the time to answer.
+[placement]
+mode = "smart"
+
+[observability]
+enabled = true

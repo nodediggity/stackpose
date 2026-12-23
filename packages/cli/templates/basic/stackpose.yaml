@@ -1,0 +1,56 @@
+# yaml-language-server: $schema=./node_modules/@stackpose/core/schema/stackpose.schema.json
+version: 1
+
+# To pass the app's token through, list the header here and send it with
+# headers: { authorization: "${request.headers.authorization}" } on an upstream or step.
+# forwardHeaders: [authorization]
+
+upstreams:
+  # Swap this for your own API. Use "${env.NAME}" for a secret set with
+  # `npx wrangler secret put NAME`; it's never logged or returned.
+  placeholder:
+    baseUrl: https://jsonplaceholder.typicode.com
+    timeout: 3s
+
+routes:
+  # One call from the app replaces three upstream calls, and the response only
+  # carries the fields the screen actually renders.
+  - path: /users/:id/overview
+    steps:
+      user:
+        upstream: placeholder
+        path: "/users/${request.params.id}"
+
+      posts:
+        upstream: placeholder
+        path: /posts
+        query:
+          userId: "${request.params.id}"
+          _limit: 3
+        onError: omit            # a failing posts call shouldn't blank the whole screen
+
+      albums:
+        upstream: placeholder
+        path: /albums
+        query:
+          userId: "${user.id}"   # references `user`, so this waits for it; posts runs in parallel
+        retry:
+          attempts: 1
+        onError: default
+        default: []
+
+    respond:
+      user:
+        id: $user.id
+        name: $user.name
+        email: $user.email
+        company: $user.company.name
+      latestPosts:
+        $map: $posts
+        to:
+          id: $.id
+          title: $.title
+      albums:
+        $map: $albums
+        to:
+          title: $.title
