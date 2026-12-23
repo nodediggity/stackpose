@@ -29,6 +29,8 @@ routes:
   # carries the fields the screen actually renders.
   # To keep a GET route's answer for a while, add cache: { ttl: 5m }. A route
   # whose upstreams get the app's own headers must list them: vary: [authorization].
+  # For a typed client, run `npx stackpose build --openapi openapi.json`, and add
+  # example: { ... } to a route to give the types of the fields its upstreams send.
   - path: /users/:id/overview
     steps:
       user:
