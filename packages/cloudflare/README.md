@@ -26,7 +26,11 @@ An option that's wrong, such as a negative limit, throws a `TypeError` naming it
 
 ## Secrets and bindings
 
-`${env.NAME}` in the config reads the Worker's secrets and variables, the bindings that are text. Other bindings, such as KV or Analytics Engine, are never readable from the config: to a template they're missing, like an unset secret. `onMetrics` gets the whole `env`, bindings included.
+Write a secret as `{ secret: NAME }`, in an upstream's `auth` or as a header's whole value, and set it with `npx wrangler secret put NAME`. A secret is never part of a text template, and never goes in a path, a body or the response. If it isn't set, the step fails with `missing_value`, naming the secret and never a value.
+
+`${env.NAME}` in a template reads the Worker's text variables, for values that aren't secret, such as a region.
+
+Both read only the bindings that are text. Other bindings, such as KV or Analytics Engine, are never readable from the config: to the config they're missing, like an unset secret. `onMetrics` gets the whole `env`, bindings included.
 
 ## Options
 
