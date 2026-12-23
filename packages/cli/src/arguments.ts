@@ -3,12 +3,13 @@ import { closest } from '@stackpose/core';
 export type Command =
   | { readonly kind: 'help' }
   | { readonly kind: 'version' }
+  | { readonly kind: 'init'; readonly dir: string }
   | { readonly kind: 'validate'; readonly file: string }
   | { readonly kind: 'build'; readonly file: string; readonly out?: string }
   | { readonly kind: 'wrong'; readonly message: string };
 
-const commands = ['validate', 'build', 'help'] as const;
-const flags: { readonly [command: string]: readonly string[] } = { validate: [], build: ['--out'] };
+const commands = ['init', 'validate', 'build', 'help'] as const;
+const flags: { readonly [command: string]: readonly string[] } = { init: [], validate: [], build: ['--out'] };
 const defaultFile = 'stackpose.yaml';
 
 /** Reads the command line, refusing anything it doesn't know. */
@@ -18,7 +19,7 @@ export function parseArguments(args: readonly string[]): Command {
   if (first === undefined || first === 'help') return rest.length === 0 ? { kind: 'help' } : unexpected(rest[0]!);
   if (first === '--version' || first === '-v') return rest.length === 0 ? { kind: 'version' } : unexpected(rest[0]!);
   if (first.startsWith('-')) return unknownFlag(first, []);
-  if (first !== 'validate' && first !== 'build') {
+  if (first !== 'init' && first !== 'validate' && first !== 'build') {
     return wrong(`unknown command "${first}"`, closest(first, commands));
   }
 
@@ -39,6 +40,7 @@ export function parseArguments(args: readonly string[]): Command {
     out = value;
   }
   if (files.length > 1) return unexpected(files[1]!);
+  if (first === 'init') return { kind: 'init', dir: files[0] ?? '.' };
   const file = files[0] ?? defaultFile;
   if (first === 'validate') return { kind: 'validate', file };
   return out === undefined ? { kind: 'build', file } : { kind: 'build', file, out };
