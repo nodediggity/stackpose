@@ -1,6 +1,6 @@
 import type { Path, Problem } from './problems.ts';
 import { loops } from './plan.ts';
-import { checkRouteTemplates, checkUpstreamTemplates } from './references.ts';
+import { checkRouteTemplates, checkUpstreamTemplates, requestHeadersRead } from './references.ts';
 import { coveredBy, inRange, isEmptyRange, parseAppVersion, parseRange, type Range } from './semver.ts';
 import { closest, listed } from './suggest.ts';
 import {
@@ -95,11 +95,20 @@ export type RouteSteps = {
 /** One way a route answers, for the app versions its range matches. */
 export type RouteVersion = RouteSteps & { readonly range: string };
 
+/** How long a route keeps its answer, and the request headers whose values split what it keeps. */
+export type RouteCache = {
+  /** Milliseconds. */
+  readonly ttl: number;
+  /** Header names, in lower case. */
+  readonly vary?: readonly string[];
+};
+
 type RouteBase = {
   readonly path: string;
   readonly method: Method;
   /** Milliseconds the whole request may take. */
   readonly timeout?: number;
+  readonly cache?: RouteCache;
 };
 
 /** A route runs its steps, or, with `versions`, the steps of the first version whose range matches the app's version. */
@@ -243,6 +252,45 @@ const forwardHeader = refine(string(), { pattern: headerName.source, not: { enum
   if (neverForwarded.includes(lower)) return { message: "can't be forwarded", hint: 'it belongs to one connection, so it is never forwarded' };
   return { value: lower };
 });
+
+/** A day: the longest a route may keep its answer. */
+const maxTtl = 86_400_000;
+
+const routeCache = object(
+  {
+    ttl: describe(duration(), 'How long an answer is kept, from 1s to 1d.'),
+    vary: optional(describe(list(forwardHeader, 'header'), 'Request headers whose values split what is kept, such as accept-language.')),
+  },
+  {
+    check(read, at, problems) {
+      if (read.ttl < 1000 || read.ttl > maxTtl) problems.push({ path: [...at, 'ttl'], message: 'must be from 1s to 1d' });
+    },
+  },
+);
+
+/**
+ * The app's request headers that reach an upstream on any of a route's steps, in lower case and in the
+ * order first met: each header an upstream's `auth: forward` sends, and each `${request.headers.*}` read in an
+ * upstream's headers or a step's path, query or headers. A body isn't read: a step with one writes, and a
+ * route with a write step can't be cached. A cached route must vary on all of them.
+ */
+function appHeadersSent(route: Route, upstreams: { readonly [name: string]: Upstream }): string[] {
+  const found = new Set<string>();
+  for (const set of stepSets(route)) {
+    for (const step of Object.values(set.steps.steps)) {
+      const upstream = upstreams[step.upstream];
+      if (upstream?.auth?.type === 'forward') found.add(upstream.auth.header);
+      const texts = [
+        ...Object.values(upstream?.headers ?? {}),
+        step.path,
+        ...Object.values(step.query ?? {}),
+        ...Object.values(step.headers ?? {}),
+      ];
+      for (const header of requestHeadersRead(texts)) found.add(header);
+    }
+  }
+  return [...found];
+}
 
 const authShapes = {
   none: object({ type: literal('none') }),
@@ -453,6 +501,7 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
     respond: optional(respond),
     versions: optional(describe(list(version, 'version'), 'Ways to answer, by app version: the first whose range matches answers.')),
     timeout: optional(describe(duration(), 'How long the whole request may take, 10s unless set.')),
+    cache: optional(describe(routeCache, 'Keeps a full answer for ttl, split by the vary headers. GET routes only.')),
   });
   const bodyKeys = ['steps', 'respond'] as const;
   const route: Schema<Route> = {
@@ -483,6 +532,16 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
     },
   };
   function checkRoute(read: Route, at: Path, problems: Problem[]): void {
+    if (read.cache !== undefined && read.method !== 'GET') {
+      problems.push({ path: [...at, 'cache'], message: `can't be used with ${read.method}`, hint: 'only GET answers are cached' });
+    }
+    if (read.cache !== undefined && read.method === 'GET') {
+      const writing = stepSets(read).flatMap((set) => Object.entries(set.steps.steps).filter(([, step]) => writes(step.method)));
+      const [name, step] = writing[0] ?? [];
+      if (name !== undefined && step !== undefined) {
+        problems.push({ path: [...at, 'cache'], message: "can't be used with a step that writes", hint: `${name} uses ${step.method}, and a kept answer would skip it` });
+      }
+    }
     for (const set of stepSets(read)) {
       const where = [...at, ...set.at];
       const writing = Object.entries(set.steps.steps).filter(([, step]) => writes(step.method)).map(([name]) => name);
@@ -541,6 +600,17 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
           });
           if (!served) {
             problems.push({ path: [...at, 'routes', index, 'versions'], message: `has no range for defaultVersion ${read.defaultVersion}`, hint: 'add a range that matches it, or change defaultVersion' });
+          }
+        }
+        if (route.cache !== undefined) {
+          const varied = route.cache.vary ?? [];
+          for (const header of appHeadersSent(route, read.upstreams)) {
+            if (varied.includes(header)) continue;
+            problems.push({
+              path: [...at, 'routes', index, 'cache'],
+              message: `can cache one user's answer for another: ${header} reaches an upstream`,
+              hint: `add "${header}" to vary`,
+            });
           }
         }
         for (const set of stepSets(route)) {

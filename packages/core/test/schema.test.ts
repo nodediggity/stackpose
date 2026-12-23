@@ -27,6 +27,7 @@ const full = {
         page: { upstream: 'api', path: '/terms', parse: 'text' },
       },
       respond: { name: '$user.name', recs: { $map: '$recs.items', to: { id: '$.id' } } },
+      cache: { ttl: '30s', vary: ['accept-language', 'authorization'] },
     },
     {
       path: '/home',
@@ -69,7 +70,7 @@ const structuralMistakes: Record<string, unknown> = {
   'an api-key in a cookie': changed((c) => (c.upstreams.catalog.auth.in = 'cookie')),
   'forward with another key': changed((c) => (c.upstreams.me.auth.name = 'x')),
   'a secret with another key': changed((c) => (c.upstreams.recs.headers['x-tenant'] = { secret: 'TENANT', from: 'kv' })),
-  'a timeout in days': changed((c) => (c.upstreams.api.timeout = '2d')),
+  'a timeout in weeks': changed((c) => (c.upstreams.api.timeout = '2w')),
   'a timeout of 0': changed((c) => (c.upstreams.api.timeout = 0)),
   'no routes': changed((c) => (c.routes = [])),
   'an empty forwardHeaders': changed((c) => (c.forwardHeaders = [])),
@@ -96,6 +97,8 @@ const structuralMistakes: Record<string, unknown> = {
   'a query value that is a list': changed((c) => (c.routes[0].steps.user.query = { ids: [1, 2] })),
   'an unknown onError': changed((c) => (c.routes[0].steps.user.onError = 'ignore')),
   'an unknown parse': changed((c) => (c.routes[0].steps.user.parse = 'html')),
+  'a cache without a ttl': changed((c) => (c.routes[0].cache = { vary: ['x-a'] })),
+  'a cache with an unknown key': changed((c) => (c.routes[0].cache = { ttl: '1m', store: 'kv' })),
   'six retry attempts': changed((c) => (c.routes[0].steps.user.retry = { attempts: 6 })),
   'retry as a number': changed((c) => (c.routes[0].steps.user.retry = 2)),
 };

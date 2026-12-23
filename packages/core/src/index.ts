@@ -11,6 +11,7 @@ export {
   type Method,
   stepSets,
   type Route,
+  type RouteCache,
   type RouteSteps,
   type RouteVersion,
   type Step,
