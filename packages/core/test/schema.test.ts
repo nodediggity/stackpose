@@ -14,6 +14,7 @@ const full = {
     catalog: { baseUrl: 'https://catalog.example.com', auth: { type: 'api-key', in: 'query', name: 'key', value: { secret: 'CATALOG_KEY' } } },
     me: { baseUrl: 'https://me.example.com', auth: { type: 'forward', header: 'authorization' } },
     cdn: { baseUrl: 'https://cdn.example.com', auth: { type: 'none' } },
+    orders: { baseUrl: 'https://orders.example.com', auth: { type: 'oauth2-client-credentials', tokenUrl: 'https://auth.example.com/token', clientId: { secret: 'ORDERS_ID' }, clientSecret: { secret: 'ORDERS_SECRET' }, scopes: ['orders.read'], audience: 'https://orders.api', clientAuth: 'body' } },
   },
   routes: [
     {
@@ -51,6 +52,10 @@ const structuralMistakes: Record<string, unknown> = {
   'auth without a type': changed((c) => (c.upstreams.recs.auth = { token: { secret: 'T' } })),
   'bearer without a token': changed((c) => (c.upstreams.recs.auth = { type: 'bearer' })),
   'a token written out': changed((c) => (c.upstreams.recs.auth.token = 'abc123')),
+  'oauth2 without a tokenUrl': changed((c) => delete c.upstreams.orders.auth.tokenUrl),
+  'oauth2 with a client secret written out': changed((c) => (c.upstreams.orders.auth.clientSecret = 's3cret')),
+  'oauth2 with an unknown clientAuth': changed((c) => (c.upstreams.orders.auth.clientAuth = 'post')),
+  'oauth2 with empty scopes': changed((c) => (c.upstreams.orders.auth.scopes = [])),
   'a secret name in lower case': changed((c) => (c.upstreams.recs.auth.token = { secret: 'recs_token' })),
   'an api-key in a cookie': changed((c) => (c.upstreams.catalog.auth.in = 'cookie')),
   'forward with another key': changed((c) => (c.upstreams.me.auth.name = 'x')),

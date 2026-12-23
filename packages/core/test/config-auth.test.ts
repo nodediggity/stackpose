@@ -33,7 +33,7 @@ test('forward reads its header in lower case', () => {
 test('auth needs a known type', () => {
   assert.deepEqual(problemsOf(withAuth({ header: 'authorization' })), [{ path: at('type'), message: 'is required' }]);
   assert.deepEqual(problemsOf(withAuth({ type: 'barer', token: { secret: 'T' } })), [
-    { path: at('type'), message: 'must be one of none, forward, api-key, bearer', hint: 'did you mean "bearer"?' },
+    { path: at('type'), message: 'must be one of none, forward, api-key, bearer, oauth2-client-credentials', hint: 'did you mean "bearer"?' },
   ]);
   assert.deepEqual(problemsOf(withAuth('bearer')), [{ path: at(), message: 'must be a map' }]);
 });

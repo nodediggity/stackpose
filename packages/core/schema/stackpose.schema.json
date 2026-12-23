@@ -20,7 +20,7 @@
             "pattern": "^[hH][tT][tT][pP][sS]?://[^?#]*$"
           },
           "auth": {
-            "description": "How stackpose signs in to this upstream: none, forward, api-key or bearer.",
+            "description": "How stackpose signs in to this upstream: none, forward, api-key, bearer or oauth2-client-credentials.",
             "oneOf": [
               {
                 "type": "object",
@@ -131,6 +131,78 @@
                 "required": [
                   "type",
                   "token"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "oauth2-client-credentials"
+                  },
+                  "tokenUrl": {
+                    "description": "Where the access token is asked for: https, or http on localhost.",
+                    "type": "string",
+                    "pattern": "^[hH][tT][tT][pP][sS]?://[^?#]*$"
+                  },
+                  "clientId": {
+                    "description": "The client ID.",
+                    "type": "object",
+                    "properties": {
+                      "secret": {
+                        "description": "The secret's name, as set with wrangler secret put.",
+                        "type": "string",
+                        "pattern": "^[A-Z][A-Z0-9_]*$"
+                      }
+                    },
+                    "required": [
+                      "secret"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "clientSecret": {
+                    "description": "The client secret.",
+                    "type": "object",
+                    "properties": {
+                      "secret": {
+                        "description": "The secret's name, as set with wrangler secret put.",
+                        "type": "string",
+                        "pattern": "^[A-Z][A-Z0-9_]*$"
+                      }
+                    },
+                    "required": [
+                      "secret"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "scopes": {
+                    "description": "The scopes to ask for.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[!#-\\[\\]-~]+$"
+                    },
+                    "minItems": 1
+                  },
+                  "audience": {
+                    "description": "The API the token is for, for providers that need one.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "clientAuth": {
+                    "description": "How the client signs in: HTTP Basic, or in the form.",
+                    "enum": [
+                      "basic",
+                      "body"
+                    ],
+                    "default": "basic"
+                  }
+                },
+                "required": [
+                  "type",
+                  "tokenUrl",
+                  "clientId",
+                  "clientSecret"
                 ],
                 "additionalProperties": false
               }
