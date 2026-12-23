@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { formatPath, validateConfig, type Config } from '@stackpose/core';
+import { parseArguments } from './arguments.ts';
 import { parseYaml, type Position } from './yaml.ts';
 
 /** Where a command reads and writes: the tests pass their own. */
@@ -14,17 +16,38 @@ export type Io = {
 /** Exit codes: the config is valid or built; it has problems; the command couldn't run. */
 export const exit = { ok: 0, problems: 1, failed: 2 } as const;
 
-export async function main(args: readonly string[], io: Io): Promise<number> {
-  const [command, ...rest] = args;
-  const options = rest.flatMap((arg) => (arg.startsWith('--out=') ? ['--out', arg.slice('--out='.length)] : [arg]));
-  const at = options.indexOf('--out');
-  const out = at === -1 ? undefined : options[at + 1];
-  const [file = 'stackpose.yaml'] = at === -1 ? options : [...options.slice(0, at), ...options.slice(at + 2)];
+export const help = `stackpose - a config-driven backend for frontends, at the edge
 
-  const checked = await check(file, io);
+Usage:
+  stackpose validate [file]               Check a config (default: stackpose.yaml)
+  stackpose build [file] [--out <path>]   Check a config and write it as JSON for the Worker
+                                          (default: .stackpose/config.json beside the config)
+  stackpose help                          Show this help
+  stackpose --version                     Show the version
+
+Exit codes: 0 valid or built, 1 the config has problems, 2 the command couldn't run.
+`;
+
+// From src/ in the tests and dist/ when built, the package file is one folder up.
+const version = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+
+export async function main(args: readonly string[], io: Io): Promise<number> {
+  const command = parseArguments(args);
+  switch (command.kind) {
+    case 'help':
+      io.stdout(help);
+      return exit.ok;
+    case 'version':
+      io.stdout(`stackpose ${version}\n`);
+      return exit.ok;
+    case 'wrong':
+      io.stderr(`✗ ${command.message}\n\n${help}`);
+      return exit.failed;
+  }
+  const checked = await check(command.file, io);
   if (!checked.ok) return checked.code;
-  if (command === 'build') return build(file, out, checked, io);
-  io.stdout(`✓ ${file} is valid (${summary(checked.config)})\n`);
+  if (command.kind === 'build') return build(command.file, command.out, checked, io);
+  io.stdout(`✓ ${command.file} is valid (${summary(checked.config)})\n`);
   return exit.ok;
 }
 
