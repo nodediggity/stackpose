@@ -28,7 +28,7 @@ export type ReadOptions = { readonly parse?: ParseMode; readonly maxBytes?: numb
 
 /**
  * Reads what an upstream answered. Under `parse: json`, a 2xx body is parsed as JSON whatever its
- * content type, and an empty body gives no value; a body that isn't JSON fails. Under `parse: text`,
+ * content type, and an empty or blank body gives no value; a body that isn't JSON fails. Under `parse: text`,
  * the body is the value, as written. Any other status fails, and its body is cancelled unread. A body
  * over `maxBytes` fails without being read whole.
  */
@@ -47,7 +47,7 @@ export async function readResponse(response: Response, { parse = 'json', maxByte
     return { ok: false, error: { code: 'upstream_invalid_response', message: "the upstream's response couldn't be read", status } };
   }
   if (parse === 'text') return { ok: true, value: text };
-  if (text === '') return { ok: true, value: undefined };
+  if (text.trim() === '') return { ok: true, value: undefined };
   try {
     return { ok: true, value: JSON.parse(text) };
   } catch {

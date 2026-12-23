@@ -13,6 +13,8 @@ test('parse: json reads the body as JSON whatever its content type, and an empty
   assert.deepEqual(await readResponse(json(' 42 ', 200, 'application/jsonx'), { parse: 'json' }), { ok: true, value: 42 });
   assert.deepEqual(await readResponse(new Response(null, { status: 204 })), { ok: true, value: undefined });
   assert.deepEqual(await readResponse(json('')), { ok: true, value: undefined });
+  assert.deepEqual(await readResponse(json(' \r\n')), { ok: true, value: undefined });
+  assert.deepEqual(await readResponse(json(' \n'), { parse: 'text' }), { ok: true, value: ' \n' });
 });
 
 test("parse: json fails a body that isn't JSON, never quoting it", async () => {
