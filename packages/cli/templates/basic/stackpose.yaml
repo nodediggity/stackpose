@@ -27,6 +27,8 @@ routes:
   #       respond: { ... }
   # One call from the app replaces three upstream calls, and the response only
   # carries the fields the screen actually renders.
+  # To keep a GET route's answer for a while, add cache: { ttl: 5m }. A route
+  # whose upstreams get the app's own headers must list them: vary: [authorization].
   - path: /users/:id/overview
     steps:
       user:
