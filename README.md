@@ -73,6 +73,9 @@ routes:
 
 ## Documentation
 
+- [Configuration](docs/configuration.md): upstreams, routes, steps, and reading values with `${...}`.
+- [Responses](docs/responses.md): shaping what the app gets back, with `$map` and the shaping functions.
+- [Failures and timeouts](docs/failures.md): `onError`, time limits, retries, and the errors the app gets.
 - [The guide](packages/cloudflare/README.md): secrets and upstream sign-in, app versions, caching, OpenAPI for typed clients, deploying, metrics and errors.
 - [The command line](packages/cli/README.md): `init`, `validate`, `build` and `dev`.
 - [The GitHub Action](action/README.md), which checks a project on every pull request.
