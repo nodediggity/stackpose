@@ -54,6 +54,12 @@ test('a closed pull request from this repository has its preview deleted, merged
   assert.equal(wrangler(cleanup)?.with?.['command'], 'preview delete --name pr-${{ github.event.pull_request.number }}');
 });
 
+test("cleanup checks out the base branch's commit, which always exists, so it never runs the closed pull request's code", () => {
+  const checkout = job('preview-cleanup').steps.find((step) => step.uses?.startsWith('actions/checkout@'));
+  assert.equal(checkout?.with?.['ref'], '${{ github.event.pull_request.base.sha }}');
+  assert.equal(checkout?.with?.['persist-credentials'], false);
+});
+
 test("a pull request from a fork gets a notice that it has no preview, since GitHub gives it no secrets", () => {
   const notice = job('check').steps.find((step) => /::notice::/.test(step.run ?? ''));
   assert.ok(notice, 'no notice step');
