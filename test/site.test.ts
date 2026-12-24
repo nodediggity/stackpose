@@ -223,6 +223,13 @@ test('each feature card ends with a link to the docs page that explains it', () 
   ]);
 });
 
+test('the deploy section says each pull request gets a preview, as the starter workflow gives it', () => {
+  const steps = shown(part('deploy'));
+  assert.match(steps, /Each pull request gets a preview Worker of its own, deleted when it closes\./);
+  assert.match(template('_github/workflows/deploy.yml'), /command: preview --name pr-/);
+  assert.match(template('_github/workflows/deploy.yml'), /command: preview delete --name pr-/);
+});
+
 test('the deploy section says installs block scripts and packages carry provenance, as they do', async () => {
   const deploy = shown(part('deploy')).replace(/\s+/g, ' ');
   assert.match(deploy, /an \.npmrc that blocks dependencies' install scripts/);
@@ -280,12 +287,12 @@ test('the fit section keeps its two lists, and its Smart Placement claim is true
   assert.match(template('wrangler.toml'), /\[placement\]\nmode = "smart"/);
 });
 
-test('the roadmap lists only what comes after 1.0.0, and no hosted version', () => {
+test('the roadmap lists only what is still to come, and no hosted version', () => {
   const rows = [...part('roadmap').matchAll(/<li>[\s\S]*?<\/li>/g)].map((match) => match[0]);
-  assert.equal(rows.length, 6);
+  assert.equal(rows.length, 5);
   for (const row of rows) {
     const name = shown(row.match(/<strong>([\s\S]*?)<\/strong>/)?.[1] ?? '');
-    assert.doesNotMatch(name, /^(Caching|Metrics|OpenAPI output|App versions)$/, 'shipped in 1.0.0');
+    assert.doesNotMatch(name, /^(Caching|Metrics|OpenAPI output|App versions|Preview deploys)$/, 'already shipped');
     assert.match(row, /class="tag[^"]*">(Next|Planned|Exploring)</, name);
   }
   assert.doesNotMatch(text(part('roadmap')), /hosted/i);
