@@ -74,7 +74,7 @@ try {
   step('stackpose dev, on workerd');
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
-  devProcess = spawn(process.execPath, [join(app, 'node_modules/@stackpose/cli/dist/bin.js'), 'dev', '--', '--ip', '127.0.0.1', '--port', String(port)], {
+  devProcess = spawn(process.execPath, [join(app, 'node_modules/stackpose/dist/bin.js'), 'dev', '--', '--ip', '127.0.0.1', '--port', String(port)], {
     cwd: app,
     stdio: ['ignore', 'inherit', 'inherit'],
     detached: true,

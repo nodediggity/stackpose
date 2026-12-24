@@ -1,5 +1,5 @@
 {
-  "name": "@stackpose/cli",
+  "name": "stackpose",
   "version": "1.0.0",
   "description": "Scaffold, validate and build stackpose projects",
   "keywords": [

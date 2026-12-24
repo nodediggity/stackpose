@@ -32,7 +32,7 @@ test('init makes a project in a new folder, naming it after the folder', async (
   const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'my-bff');
   assert.deepEqual(pkg.dependencies, { '@stackpose/cloudflare': version, '@stackpose/core': version });
-  assert.equal(pkg.devDependencies['@stackpose/cli'], version);
+  assert.deepEqual(pkg.devDependencies, { stackpose: version, wrangler: pkg.devDependencies.wrangler });
   assert.match(await readFile(join(dir, 'wrangler.toml'), 'utf8'), /^name = "my-bff"\n/);
   assert.equal(ran.code, 0);
   assert.equal(ran.stderr, '');
