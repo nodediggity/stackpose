@@ -683,7 +683,7 @@ export function validateConfig(input: unknown): ConfigResult {
 export function jsonSchema(): JsonSchema {
   return {
     $schema: 'http://json-schema.org/draft-07/schema#',
-    $id: 'https://stackpose.dev/schema/stackpose.schema.json',
+    $id: 'https://stackpose.com/schema/stackpose.schema.json',
     title: 'stackpose config',
     ...configSchema([], []).json,
     description: 'Editor hints for stackpose.yaml. stackpose validate decides: it also checks the rules between fields, such as each step naming a declared upstream.',

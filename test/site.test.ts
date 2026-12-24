@@ -70,7 +70,7 @@ test('the home page has its link preview tags', () => {
   const html = read('index.html');
   assert.match(meta(html, 'og:title') ?? '', /stackpose/);
   assert.ok(meta(html, 'og:description'));
-  assert.equal(meta(html, 'og:url'), 'https://stackpose.dev/');
+  assert.equal(meta(html, 'og:url'), 'https://stackpose.com/');
   assert.equal(meta(html, 'og:type'), 'website');
   assert.ok(meta(html, 'twitter:card'));
 });
@@ -302,7 +302,7 @@ test('without a clipboard the button stays hidden, and the command can still be 
 
 test('the link preview is a 1200 × 630 PNG on the site, drawn from the SVG beside it', () => {
   const html = read('index.html');
-  assert.equal(meta(html, 'og:image'), 'https://stackpose.dev/images/link-preview.png');
+  assert.equal(meta(html, 'og:image'), 'https://stackpose.com/images/link-preview.png');
   assert.ok(meta(html, 'og:image:alt'));
   assert.equal(meta(html, 'twitter:card'), 'summary_large_image');
   const png = readFileSync(join(site, 'images', 'link-preview.png'));
