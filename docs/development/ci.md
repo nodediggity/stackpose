@@ -14,5 +14,5 @@ Every install is `npm ci --ignore-scripts`, so no dependency's install script ru
 
 ## Other workflows
 
-- **`release.yml`** publishes a release when a version tag is pushed. See [Releasing](releasing.md).
+- **`release.yml`** stages a release on npm when a version tag is pushed, and makes the GitHub release once the maintainer has approved it on npm. See [Releasing](releasing.md).
 - **The issue and pull request templates** are in `.github`.

@@ -66,3 +66,14 @@ test("the deploying page explains blocked install scripts, with the one-package 
 test("the CLI's README says init writes the .npmrc that blocks install scripts", () => {
   assert.match(read('packages/cli/README.md'), /`init`[^\n]*`\.npmrc`|`\.npmrc`[^\n]*install scripts/);
 });
+
+test('the releasing guide explains approving staged packages, in the order the workflow stages them, and the npm-approved job', () => {
+  const guide = read('docs/development/releasing.md');
+  const workflow = read('.github/workflows/release.yml');
+  for (const words of ['npm stage list', 'npm stage approve', 'npm stage reject', 'npm-approved', 'stage publish', '11.15.0']) assert.ok(guide.includes(words), words);
+  const order = /for folder in ([^;]+); do/.exec(workflow)![1]!.split(' ').map((folder) => JSON.parse(read(`${folder}/package.json`)).name as string);
+  const positions = order.map((name) => guide.indexOf(`\`${name}\``));
+  for (const [index, position] of positions.entries()) assert.ok(position >= 0, order[index]);
+  assert.deepEqual([...positions].sort((a, b) => a - b), positions, `the guide lists ${order.join(', ')} in that order`);
+  assert.doesNotMatch(guide, /publishes `@stackpose\/core`/, 'the workflow no longer publishes');
+});
