@@ -54,7 +54,7 @@ test('in the starter route, failing posts are left out and failing albums become
 });
 
 test("the template's files are all there, with npm's dot files renamed", async () => {
-  const files = ['stackpose.yaml', 'package.json', 'wrangler.toml', 'tsconfig.json', 'src/worker.ts', '_gitignore', '_github/workflows/deploy.yml'];
+  const files = ['stackpose.yaml', 'package.json', 'wrangler.toml', 'tsconfig.json', 'src/worker.ts', '_gitignore', '_npmrc', '_github/workflows/deploy.yml'];
   for (const file of files) assert.ok((await readFile(new URL(file, template), 'utf8')).length > 0, file);
 });
 
