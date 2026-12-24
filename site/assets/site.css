@@ -66,12 +66,10 @@ p code, dd code { font-size: 0.86em; color: var(--ink); background: var(--panel-
 .site-header { position: sticky; top: 0; z-index: 5; background: var(--header); backdrop-filter: saturate(180%) blur(14px); -webkit-backdrop-filter: saturate(180%) blur(14px); }
 .site-header .container { display: flex; align-items: center; gap: 14px; height: 68px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font: 650 21px/1 var(--display); letter-spacing: -0.045em; }
-.badge { display: none; font: 500 11px/1 var(--mono); color: var(--muted); background: var(--panel); border-radius: 999px; padding: 6px 10px; }
 .nav { flex: 1; display: none; justify-content: center; gap: 30px; font-size: 14px; }
 .nav a { text-decoration: none; color: var(--ink-2); }
 .nav a:hover { color: var(--ink); }
 .site-header .button { margin-left: auto; }
-@media (min-width: 640px) { .badge { display: inline-block; } }
 @media (min-width: 860px) { .nav { display: flex; } .site-header .button { margin-left: 0; } }
 
 /* Buttons */
