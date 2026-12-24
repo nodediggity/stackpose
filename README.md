@@ -81,6 +81,7 @@ routes:
 - [The command line](docs/command-line.md): `init`, `validate`, `build` and `dev`.
 - [Deploying](docs/deploying.md), from your laptop or GitHub.
 - [Timing, metrics and logs](docs/observability.md).
+- [How it works](docs/how-it-works.md): one request through the Worker, and what stackpose never does with your data.
 
 They're all listed in [docs/](docs/README.md), with the packages' own pages.
 

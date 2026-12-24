@@ -12,9 +12,15 @@
 - [The command line](command-line.md): `init`, `validate`, `build` and `dev`.
 - [Deploying](deploying.md): from your laptop or GitHub, and why install scripts are blocked.
 - [Timing, metrics and logs](observability.md): `Server-Timing`, Analytics Engine and log lines.
+- [How it works](how-it-works.md): one request through the Worker, and what stackpose never does with your data.
 
 ## The packages
 
 - [`@stackpose/cloudflare`](../packages/cloudflare/README.md): `createWorker` and its options.
 - [`@stackpose/core`](../packages/core/README.md): the engine, for running stackpose somewhere other than Workers.
 - [The GitHub Action](../action/README.md), which checks a project on every pull request.
+
+## Working on stackpose
+
+- [Contributing](../CONTRIBUTING.md): setting up, making a change, and opening a pull request.
+- [Architecture](development/architecture.md), [testing](development/testing.md), [CI](development/ci.md) and [releasing](development/releasing.md).
