@@ -2,8 +2,9 @@ name: Release
 
 on:
   # Only admins can create v* tags (a ruleset), and the release environment waits for the owner's approval.
+  # Only a version tag starts a release: moving v1, for the Action, doesn't.
   push:
-    tags: ["v*"]
+    tags: ["v*.*.*"]
 
 permissions:
   contents: read
