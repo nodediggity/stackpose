@@ -114,8 +114,9 @@ test('every stackpose command the docs show is a real one', () => {
   assert.deepEqual([...shown].sort(), [...commands].sort(), 'the docs show every command');
 });
 
-test('no reference in the docs reads a list item with .0, which reads nothing: items are [0]', () => {
-  for (const file of markdown) {
+test('the docs write list items as [0], one style throughout, though .0 reads an item too', () => {
+  // Release notes describe a change, and may name the reference it was about.
+  for (const file of markdown.filter((file) => !file.startsWith('release-notes/'))) {
     for (const [reference] of read(file).matchAll(/\$\{?[A-Za-z_][\w.[\]]*\.\d+\b/g)) assert.fail(`${file}: ${reference}`);
   }
 });
