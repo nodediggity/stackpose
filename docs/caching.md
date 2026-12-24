@@ -1,0 +1,22 @@
+# Caching
+
+A GET route can keep its answer for a while, so many requests for the same screen make one round of upstream calls:
+
+```yaml
+routes:
+  - path: /products/:id
+    cache:
+      ttl: 5m                   # from 1s to 1d
+      vary: [accept-language]   # headers whose values split what's kept
+    steps:
+      product: { upstream: catalog, path: "/products/${request.params.id}" }
+    respond: { name: $product.name }
+```
+
+What's kept is split by the hostname, the route, the request's path and query (in any order), the version range that answered, each `vary` header's value, and the config, so a deploy with a changed config starts afresh. The key is one hash, so no token or path sits in the cache. Only a full answer is kept: errors and partial answers never are. The app can't skip the cache, and the answer to the app still says `cache-control: no-store`.
+
+Every answer to a cached route carries `x-stackpose-cache: hit` or `miss`. A hit runs no steps, its `Server-Timing` is `cache;desc=hit`, and metrics say `cache: "hit"`.
+
+`stackpose validate` refuses a cache that could hand one user's answer to another: a cached route must list in `vary` every header from the app that reaches an upstream, through `auth: forward` or a `${request.headers.*}` template. Service credentials (`api-key`, `bearer`, `oauth2-client-credentials`) are the same for every user, so they need no `vary`. A route with a step that writes can't be cached, since a kept answer would skip the write.
+
+Answers are kept in Workers' `caches.default`, which is per data centre. Cloudflare documents it as working on a custom domain; it may keep nothing on `*.workers.dev`, so check for `x-stackpose-cache: hit` on a second request after deploying.

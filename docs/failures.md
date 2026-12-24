@@ -103,4 +103,4 @@ When a request fails, the app gets an error status and a body like this:
 | 504 | `upstream_timeout` | An attempt took longer than its timeout. |
 | 504 | `budget_exceeded` | The whole request ran out of time. |
 
-Every response to a route also has a `Server-Timing` header saying how long each step took, which shows in your browser's developer tools. Each failed step and failed request is also logged as one line of JSON. See [Metrics in Analytics Engine](../packages/cloudflare/README.md#metrics-in-analytics-engine).
+Every response to a route also has a `Server-Timing` header saying how long each step took, which shows in your browser's developer tools. Each failed step and failed request is also logged as one line of JSON. See [Timing, metrics and logs](observability.md).

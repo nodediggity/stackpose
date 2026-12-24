@@ -61,6 +61,25 @@ test('every link within the repository leads to a file, and every #anchor to a h
   assert.deepEqual(broken, []);
 });
 
+test('every full link into this repository, as npm pages and the site need, leads to a file and heading on main', () => {
+  const prefix = /^https:\/\/github\.com\/nodediggity\/stackpose\/(?:blob|tree)\/main\/([^#)]*)(?:#(.*))?$/;
+  const broken: string[] = [];
+  let checked = 0;
+  const pages = [...markdown.map((file) => [file, links(read(file))] as const), ['site/index.html', [...read('site/index.html').matchAll(/href="([^"]+)"/g)].map((match) => match[1]!)] as const];
+  for (const [file, targets] of pages) {
+    for (const target of targets) {
+      const match = prefix.exec(target);
+      if (!match) continue;
+      checked += 1;
+      const [, path, anchor] = match as unknown as [string, string, string | undefined];
+      if (!existsSync(join(root, path))) broken.push(`${file}: ${target}`);
+      else if (anchor && path.endsWith('.md') && !anchors(read(path)).has(anchor)) broken.push(`${file}: ${target} (no such heading)`);
+    }
+  }
+  assert.deepEqual(broken, []);
+  assert.ok(checked > 0, 'no full links checked');
+});
+
 test('every whole config in the docs passes the validator', () => {
   let checked = 0;
   for (const file of markdown) {

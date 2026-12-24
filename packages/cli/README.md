@@ -21,9 +21,10 @@ npx stackpose init my-app
 
 A project made by `init` has the scripts `npm run dev`, `npm run validate`, `npm run build` and `npm run deploy`.
 
-## Learn more
+## Documentation
 
-- [The guide](https://github.com/nodediggity/stackpose/blob/main/packages/cloudflare/README.md): the config, secrets, app versions, caching and OpenAPI.
+- [The command line](https://github.com/nodediggity/stackpose/blob/main/docs/command-line.md), with what each command prints.
+- [All the docs](https://github.com/nodediggity/stackpose/blob/main/docs/README.md): the config, secrets, app versions, caching and OpenAPI.
 - [The GitHub Action](https://github.com/nodediggity/stackpose/blob/main/action/README.md), which runs `validate` and `build` on every pull request.
 
 Needs Node 22.18 or later. [MIT](https://github.com/nodediggity/stackpose/blob/main/LICENSE).
