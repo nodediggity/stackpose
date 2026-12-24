@@ -59,3 +59,18 @@ test("the engine's README imports only what the engine exports", () => {
   assert.ok(imported.length > 0, 'no import from @stackpose/core');
   for (const id of imported) assert.ok(id in core || /^[A-Z]/.test(id), id);
 });
+
+test("the guide explains blocked install scripts, with the one-package command the starter's .npmrc gives", () => {
+  const guide = read('packages/cloudflare/README.md');
+  const section = guide.split(/^## /m).find((part) => part.startsWith('Install scripts\n'));
+  assert.ok(section, 'no "Install scripts" section');
+  const npmrc = read('packages/cli/templates/basic/_npmrc');
+  const command = /npm rebuild <package> --ignore-scripts=false/.exec(npmrc)?.[0];
+  assert.ok(command, 'the starter has no rebuild command');
+  assert.ok(section.includes(command.replace('<package>', 'esbuild')) || section.includes(command), 'the command');
+  for (const words of ['ignore-scripts=true', '--ignore-scripts', 'npm run dev']) assert.ok(section.includes(words), words);
+});
+
+test("the CLI's README says init writes the .npmrc that blocks install scripts", () => {
+  assert.match(read('packages/cli/README.md'), /`init`[^\n]*`\.npmrc`|`\.npmrc`[^\n]*install scripts/);
+});

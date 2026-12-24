@@ -10,7 +10,7 @@ npx stackpose init my-app
 
 | Command | What it does |
 |---|---|
-| `stackpose init [folder]` | Makes a starter project: `stackpose.yaml`, a Worker entry, `wrangler.toml` and a GitHub workflow. It never overwrites a file. |
+| `stackpose init [folder]` | Makes a starter project: `stackpose.yaml`, a Worker entry, `wrangler.toml`, a GitHub workflow, and an `.npmrc` that stops dependencies' install scripts from running. It never overwrites a file. |
 | `stackpose validate [file]` | Checks a config, `stackpose.yaml` by default, and lists every problem as `file:line:col  message`, with a suggestion where it can guess what you meant. |
 | `stackpose build [file]` | Checks a config and writes it as JSON for the Worker, `.stackpose/config.json` beside it unless `--out` says where. `--openapi <path>` also writes an OpenAPI 3.1 document, for one app version with `--app-version <v>`. |
 | `stackpose dev [file]` | Builds, runs `wrangler dev`, and builds again on each save. Anything after `--` goes to wrangler. |
