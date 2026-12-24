@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <style>
+    .sans { font-family: -apple-system, "SF Pro Display", "Helvetica Neue", Arial, sans-serif; }
+    .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 17px; fill: #626262; }
+  </style>
+  <rect width="1200" height="630" fill="#f0f0f0"/>
+  <g transform="translate(70 70) scale(0.17)">
+    <rect width="234" height="56" rx="9" fill="#333333"/>
+    <rect y="81" width="153" height="41" rx="9" fill="#333333"/>
+    <rect x="171" y="81" width="63" height="41" rx="9" fill="#2979ff"/>
+    <rect y="148" width="234" height="55" rx="9" fill="#333333"/>
+  </g>
+  <text x="122" y="99" class="sans" font-size="38" font-weight="600" letter-spacing="-1.9" fill="#333333">stackpose</text>
+  <text class="sans" font-size="62" font-weight="600" letter-spacing="-2.8" fill="#333333">
+    <tspan x="70" y="270">One call from</tspan>
+    <tspan x="70" y="340">your app. The rest</tspan>
+    <tspan x="70" y="410">happens at the edge.</tspan>
+  </text>
+  <text x="70" y="490" class="sans" font-size="25" fill="#626262">An open-source BFF you configure in YAML.</text>
+  <text x="70" y="528" class="sans" font-size="25" fill="#626262">Runs on Cloudflare Workers.</text>
+  <rect x="690" y="125" width="440" height="380" rx="14" fill="#ffffff" stroke="#d9d9d9" stroke-width="2"/>
+  <text x="720" y="173" class="mono" style="fill: #333333">GET /users/1/overview</text>
+  <text x="720" y="230" class="mono">user</text>
+  <rect x="810.0" y="205" width="9.5" height="36" rx="4" fill="#2979ff"/>
+  <rect x="825.5" y="205" width="28.6" height="36" rx="4" fill="#2979ff"/>
+  <rect x="860.2" y="205" width="28.6" height="36" rx="4" fill="#333333" opacity="0.22"/>
+  <rect x="894.8" y="205" width="38.2" height="36" rx="4" fill="#333333" opacity="0.22"/>
+  <rect x="938.9" y="205" width="47.7" height="36" rx="4" fill="#333333" opacity="0.22"/>
+  <rect x="992.6" y="205" width="28.6" height="36" rx="4" fill="#333333" opacity="0.22"/>
+  <rect x="1027.2" y="205" width="28.6" height="36" rx="4" fill="#333333" opacity="0.22"/>
+  <rect x="1061.8" y="205" width="38.2" height="36" rx="4" fill="#333333" opacity="0.22"/>
+  <text x="720" y="284" class="mono">posts</text>
+  <rect x="810.0" y="259" width="32.0" height="36" rx="4" fill="#333333" opacity="0.22"/>
+  <rect x="848.0" y="259" width="16.0" height="36" rx="4" fill="#2979ff"/>
+  <rect x="870.0" y="259" width="80.0" height="36" rx="4" fill="#2979ff"/>
+  <rect x="956.0" y="259" width="144.0" height="36" rx="4" fill="#333333" opacity="0.22"/>
+  <text x="720" y="338" class="mono">albums</text>
+  <rect x="810.0" y="313" width="38.9" height="36" rx="4" fill="#333333" opacity="0.22"/>
+  <rect x="854.9" y="313" width="19.4" height="36" rx="4" fill="#333333" opacity="0.22"/>
+  <rect x="880.3" y="313" width="97.1" height="36" rx="4" fill="#2979ff"/>
+  <rect x="983.4" y="313" width="116.6" height="36" rx="4" fill="#333333" opacity="0.22"/>
+  <line x1="720" y1="389" x2="1100" y2="389" stroke="#d9d9d9" stroke-width="2" stroke-dasharray="6 6"/>
+  <text x="720" y="442" class="mono">sent</text>
+  <rect x="810.0" y="417" width="6.9" height="36" rx="4" fill="#2979ff"/>
+  <rect x="822.9" y="417" width="20.7" height="36" rx="4" fill="#2979ff"/>
+  <rect x="849.6" y="417" width="6.9" height="36" rx="4" fill="#2979ff"/>
+  <rect x="862.5" y="417" width="34.5" height="36" rx="4" fill="#2979ff"/>
+  <rect x="903.1" y="417" width="34.5" height="36" rx="4" fill="#2979ff"/>
+</svg>
