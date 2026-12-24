@@ -43,7 +43,7 @@ runs:
     - name: Install
       shell: bash
       working-directory: ${{ inputs.working-directory }}
-      run: npm ci
+      run: npm ci --ignore-scripts
 
     # Each problem becomes an error on its line of the pull request. The config's
     # path is made absolute, so GitHub finds the file from any working-directory.

@@ -38,7 +38,7 @@ jobs:
         run: node scripts/release-check.ts "$GITHUB_REF_NAME"
       - name: Install, test and build
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm test
           npm run build
       # Until each package has a trusted publisher on npm, NPM_TOKEN, a secret of the release environment
