@@ -120,3 +120,31 @@ jobs:
         run: |
           echo "build-and-test: $BUILDS, starter: $STARTER, action: $ACTION"
           [ "$BUILDS" = success ] && [ "$STARTER" = success ] && [ "$ACTION" = success ]
+
+  # Publishes site/ to stackpose.dev from main, pushed or run by hand, once every
+  # check passed. Pages on a private repository needs a paid plan, so this waits
+  # until the repository is public.
+  pages:
+    name: Pages
+    needs: [test]
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

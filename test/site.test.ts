@@ -299,3 +299,32 @@ test('without a clipboard the button stays hidden, and the command can still be 
   assert.equal(page.button.hidden, true);
   assert.match(read('assets/site.css'), /\.command pre \{[^}]*user-select: all;/);
 });
+
+test('the link preview is a 1200 × 630 PNG on the site, drawn from the SVG beside it', () => {
+  const html = read('index.html');
+  assert.equal(meta(html, 'og:image'), 'https://stackpose.dev/images/link-preview.png');
+  assert.ok(meta(html, 'og:image:alt'));
+  assert.equal(meta(html, 'twitter:card'), 'summary_large_image');
+  const png = readFileSync(join(site, 'images', 'link-preview.png'));
+  assert.equal(png.subarray(1, 4).toString('latin1'), 'PNG');
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
+  assert.match(read('images/link-preview.svg'), /viewBox="0 0 1200 630"/);
+});
+
+test("CI publishes site/ to Pages from main once every check passed, and not while the repository is private", () => {
+  const ci = parse(readFileSync(join(import.meta.dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8')) as {
+    jobs: Record<string, { needs?: string[]; if?: string; permissions?: Record<string, string>; environment?: { name: string }; steps: { uses?: string; with?: Record<string, string> }[] }>;
+  };
+  const pages = ci.jobs['pages'];
+  assert.ok(pages);
+  assert.deepEqual(pages.needs, ['test']);
+  assert.match(pages.if ?? '', /github\.ref == 'refs\/heads\/main'/);
+  assert.match(pages.if ?? '', /!github\.event\.repository\.private/);
+  assert.match(pages.if ?? '', /github\.event_name != 'pull_request'/);
+  assert.deepEqual(pages.permissions, { contents: 'read', pages: 'write', 'id-token': 'write' });
+  assert.equal(pages.environment?.name, 'github-pages');
+  const upload = pages.steps.find((step) => step.uses?.startsWith('actions/upload-pages-artifact@'));
+  assert.equal(upload?.with?.['path'], 'site');
+  assert.ok(pages.steps.some((step) => step.uses?.startsWith('actions/deploy-pages@')));
+  for (const step of pages.steps.filter((step) => step.uses)) assert.match(step.uses!, /@[0-9a-f]{40}$/, step.uses);
+});
