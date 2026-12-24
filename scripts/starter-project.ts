@@ -32,7 +32,7 @@ export async function makeStarterProject(work: string, change: (config: string) 
   const app = join(work, 'app');
   sh(process.execPath, [join(root, 'packages/cli/dist/bin.js'), 'init', 'app'], work);
 
-  // The packages aren't on npm yet: install the tarballs, here and for each other.
+  // Test this checkout, not what's on npm: install the tarballs, here and for each other.
   const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
   for (const field of ['dependencies', 'devDependencies']) {
     for (const name of Object.keys(pkg[field])) if (name in tarballs) pkg[field][name] = tarballs[name];
