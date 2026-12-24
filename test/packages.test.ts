@@ -77,11 +77,11 @@ for (const folder of folders) {
     );
   });
 
-  test(`${folder} publishes its build, licence and manifest, and nothing from its source or tests`, () => {
+  test(`${folder} publishes its build, README, licence and manifest, and nothing from its source or tests`, () => {
     const files = packed(folder);
     const allowed = new Set(['dist', 'schema', 'templates', 'README.md', 'LICENSE', 'package.json']);
     for (const file of files) assert.ok(allowed.has(file.split('/')[0]!), file);
-    for (const needed of ['LICENSE', 'package.json']) assert.ok(files.includes(needed), needed);
+    for (const needed of ['README.md', 'LICENSE', 'package.json']) assert.ok(files.includes(needed), needed);
     assert.ok(files.some((file) => file.startsWith('dist/') && file.endsWith('.js')), 'dist');
     assert.ok(files.some((file) => file.startsWith('dist/') && file.endsWith('.d.ts')), 'types');
     // The starter template is a project of its own, with its own src/.

@@ -7,8 +7,20 @@ Thanks for helping out. stackpose runs in front of other people's APIs, holding 
 You need Node 22.18 or later.
 
 ```sh
+git clone https://github.com/nodediggity/stackpose.git
+cd stackpose
 npm ci
 ```
+
+The repository is an npm workspace with three packages:
+
+| Package | Folder | What it is |
+|---|---|---|
+| `@stackpose/core` | `packages/core` | The engine: validates a config and serves its routes, on web-standard `fetch` only |
+| `@stackpose/cloudflare` | `packages/cloudflare` | Turns a config into a Cloudflare Workers module |
+| `stackpose` | `packages/cli` | The command line: scaffold, validate, build and run a project |
+
+`action/` holds the GitHub Action, and `site/` the website.
 
 ## Build and test
 

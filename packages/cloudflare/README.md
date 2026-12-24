@@ -1,8 +1,8 @@
 # @stackpose/cloudflare
 
-Turns a stackpose config into a Cloudflare Workers module.
+Turns a [stackpose](https://stackpose.com) config into a Cloudflare Workers module. This README is also the guide to the config's features.
 
-**Status:** being built, and not published to npm yet.
+A project made by `npx stackpose init my-app` already uses it.
 
 ## The Worker
 
@@ -148,7 +148,7 @@ To make a client, give the document to a generator: [Swift OpenAPI Generator](ht
 
 ## CI
 
-The starter's `.github/workflows/deploy.yml` checks every pull request with the [stackpose GitHub Action](../../action/README.md), which validates the config (each problem shows on its line), builds it, and bundles the Worker with `wrangler deploy --dry-run`. On `main` it deploys with Cloudflare's Action, which needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+The starter's `.github/workflows/deploy.yml` checks every pull request with the [stackpose GitHub Action](https://github.com/nodediggity/stackpose/blob/main/action/README.md), which validates the config (each problem shows on its line), builds it, and bundles the Worker with `wrangler deploy --dry-run`. On `main` it deploys with Cloudflare's Action, which needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 
 ## Options
 
