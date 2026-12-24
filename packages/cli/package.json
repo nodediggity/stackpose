@@ -1,12 +1,33 @@
 {
   "name": "@stackpose/cli",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Scaffold, validate and build stackpose projects",
+  "keywords": [
+    "stackpose",
+    "bff",
+    "backend-for-frontend",
+    "cli",
+    "cloudflare",
+    "workers"
+  ],
   "license": "MIT",
   "author": "Gordon Smith",
+  "homepage": "https://stackpose.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nodediggity/stackpose.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/nodediggity/stackpose/issues"
+  },
   "type": "module",
-  "bin": { "stackpose": "dist/bin.js" },
-  "engines": { "node": ">=22.18" },
+  "bin": {
+    "stackpose": "dist/bin.js"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
   "exports": {
     ".": {
       "@stackpose/source": "./src/index.ts",
@@ -14,6 +35,16 @@
       "default": "./dist/index.js"
     }
   },
-  "files": ["dist", "templates"],
-  "dependencies": { "@stackpose/core": "0.0.0", "yaml": "2.9.1" }
+  "files": [
+    "dist",
+    "templates"
+  ],
+  "dependencies": {
+    "@stackpose/core": "1.0.0",
+    "yaml": "2.9.1"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
 }
