@@ -80,10 +80,6 @@ h2 { font-size: clamp(1.75rem, 3vw, 2.25rem); line-height: 1.15; font-weight: 60
 .not-found p { margin-top: 16px; color: var(--muted); }
 .not-found .button { margin-top: 28px; }
 
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0ms !important; transition-duration: 0.01ms !important; }
-}
 
 /* Cards */
 .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 0; margin: 0; min-width: 0; }
@@ -104,15 +100,23 @@ h1 { margin: 0; font-size: clamp(2.5rem, 5vw, 3.25rem); line-height: 1.04; font-
 .command { margin-top: 32px; max-width: 28rem; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 6px 6px 6px 16px; }
 .command pre { overflow-x: auto; user-select: all; }
 .command code { font-size: 0.8125rem; }
+.copy { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--foreground); font: 500 0.8125rem var(--sans); cursor: pointer; }
+.copy[hidden] { display: none; }
+.copy:hover { background: var(--secondary); }
+.copy svg { width: 16px; height: 16px; }
 
 /* The hero's picture: three upstream answers, and the one response that's sent */
 .payloads { display: flex; flex-direction: column; gap: 10px; padding: 0 24px; }
 .payload-row { display: flex; align-items: center; gap: 12px; }
 .row-label { width: 48px; flex-shrink: 0; font-family: var(--mono); font-size: 0.6875rem; color: var(--muted); }
 .blocks, .sent-blocks { display: flex; gap: 4px; flex: 1; min-width: 0; height: 28px; }
-.blocks span, .sent { flex-basis: 0; border-radius: 3px; }
+.blocks span { flex-basis: 0; border-radius: 3px; }
+.sent { flex-basis: 0; border-radius: 3px; transform-origin: left center; animation: response-grow 520ms cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: calc(1500ms + var(--i, 0) * 80ms); }
+/* The one orchestrated moment: raw answers dim, and the fields in the response light up. */
+@keyframes payload-dim { to { opacity: 0.22; } }
+@keyframes response-grow { from { transform: scaleX(0); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
 .keep, .sent { background: var(--signal); }
-.drop { background: var(--foreground); }
+.drop { background: var(--foreground); animation: payload-dim 700ms ease-out 900ms forwards; }
 .sent-row { margin-top: 10px; padding-top: 20px; border-top: 1px dashed var(--border); }
 .sent-blocks { flex: 0 0 44%; gap: 6px; }
 .sent-group { display: flex; gap: 4px; flex-basis: 0; }
@@ -177,3 +181,12 @@ h1 { margin: 0; font-size: clamp(2.5rem, 5vw, 3.25rem); line-height: 1.04; font-
 .tag { justify-self: start; border: 1px solid var(--border); border-radius: 999px; padding: 1px 10px; font-size: 0.75rem; font-weight: 500; background: var(--card); }
 .tag-next { background: var(--foreground); border-color: var(--foreground); color: #fff; }
 @media (min-width: 720px) { .tag { justify-self: end; } }
+
+/* Last, so it overrides every animation above. */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0ms !important; transition-duration: 0.01ms !important; }
+  /* The hero picture's end state, outright. */
+  .drop { animation: none; opacity: 0.22; }
+  .sent { animation: none; }
+}
