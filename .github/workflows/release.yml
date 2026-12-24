@@ -14,14 +14,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Release
+  # Stages each package on npm. A staged version can't be installed until the owner approves it on
+  # npm with two-factor, so this job can't put a version live by itself.
+  stage:
+    name: Stage on npm
     runs-on: ubuntu-latest
     environment: release
     timeout-minutes: 20
     permissions:
-      contents: write # the GitHub release
-      id-token: write # npm provenance, and publishing as a trusted publisher
+      contents: read
+      id-token: write # npm provenance, and staging as a trusted publisher
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,19 +33,21 @@ jobs:
         with:
           node-version: "26"
           registry-url: https://registry.npmjs.org
-          # No cache: nothing restored from an earlier run goes into what is published.
+          # No cache: nothing restored from an earlier run goes into what is staged.
       - name: The tag is on main
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME isn't on main"; exit 1; }
       - name: The tag matches every package, and has release notes
         run: node scripts/release-check.ts "$GITHUB_REF_NAME"
+      - name: This npm can stage packages
+        run: node scripts/npm-check.ts "$(npm --version)"
       - name: Install, test and build
         run: |
           npm ci --ignore-scripts
           npm test
           npm run build
       # No npm token: each package lists this workflow and the release environment as its trusted
-      # publisher, so npm signs in with the job's OIDC token (id-token: write above).
-      - name: Publish to npm
+      # publisher, allowed only to stage, so npm signs in with the job's OIDC token (id-token: write above).
+      - name: Stage on npm
         run: |
           for folder in packages/core packages/cloudflare packages/cli; do
             name=$(node -p "require('./$folder/package.json').name")
@@ -51,7 +55,35 @@ jobs:
             if npm view "$name@$version" version > /dev/null 2>&1; then
               echo "$name@$version is already published"
             else
-              npm publish -w "$folder" --provenance --access public
+              npm stage publish -w "$folder" --provenance --access public
+            fi
+          done
+          echo "::notice::Approve the staged packages on npmjs.com, in this order: @stackpose/core, @stackpose/cloudflare, stackpose. Then approve the GitHub release job."
+
+  # Waits for the owner's approval in npm-approved, given once the packages are approved on npm.
+  github-release:
+    name: GitHub release
+    needs: stage
+    runs-on: ubuntu-latest
+    environment: npm-approved
+    timeout-minutes: 10
+    permissions:
+      contents: write # the GitHub release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - name: Every package is on npm
+        run: |
+          for folder in packages/core packages/cloudflare packages/cli; do
+            name=$(node -p "require('./$folder/package.json').name")
+            version=$(node -p "require('./$folder/package.json').version")
+            if ! npm view "$name@$version" version > /dev/null 2>&1; then
+              echo "::error::$name@$version isn't on npm yet: approve it on npmjs.com, wait a few minutes, then re-run this job"
+              exit 1
             fi
           done
       - name: Publish the GitHub release

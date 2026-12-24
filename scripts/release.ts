@@ -21,3 +21,11 @@ export function releaseProblems(tag: string, root: string): string[] {
   else if (readFileSync(join(root, notes), 'utf8').trim() === '') problems.push(`${notes} is empty`);
   return problems;
 }
+
+/** Whether this npm has `npm stage publish`, which first shipped in npm 11.15.0. */
+export function npmCanStage(version: string): boolean {
+  const match = /^(\d+)\.(\d+)\.\d+/.exec(version);
+  if (!match) return false;
+  const [major, minor] = [Number(match[1]), Number(match[2])];
+  return major > 11 || (major === 11 && minor >= 15);
+}
