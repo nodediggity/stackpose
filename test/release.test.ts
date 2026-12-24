@@ -93,7 +93,7 @@ test('the release workflow checks the tag, the versions, the notes and the tests
   const at = (pattern: RegExp) => steps.findIndex((step) => pattern.test(step.run ?? ''));
   const publish = at(/npm publish/);
   assert.ok(publish > 0, 'no publish step');
-  for (const pattern of [/git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/, /node scripts\/release-check\.ts "\$GITHUB_REF_NAME"/, /^npm ci$/m, /^npm test$/m]) {
+  for (const pattern of [/git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/, /node scripts\/release-check\.ts "\$GITHUB_REF_NAME"/, /^npm ci --ignore-scripts$/m, /^npm test$/m]) {
     const index = at(pattern);
     assert.ok(index >= 0 && index < publish, String(pattern));
   }
