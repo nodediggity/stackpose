@@ -77,13 +77,15 @@ routes:
 - [Responses](docs/responses.md): shaping what the app gets back, with `$map` and the shaping functions.
 - [Failures and timeouts](docs/failures.md): `onError`, time limits, retries, and the errors the app gets.
 - [Signing in to upstreams](docs/upstream-auth.md): forwarding the app's token, keys, OAuth2 client credentials and secrets.
-- [App versions](docs/app-versions.md), [caching](docs/caching.md) and [OpenAPI for typed clients](docs/openapi.md).
+- [App versions](docs/app-versions.md): answering each app version differently.
+- [Caching](docs/caching.md): keeping a route's answer for a while.
+- [OpenAPI for typed clients](docs/openapi.md): a document your app's client can be generated from.
 - [The command line](docs/command-line.md): `init`, `validate`, `build` and `dev`.
-- [Deploying](docs/deploying.md), from your laptop or GitHub.
-- [Timing, metrics and logs](docs/observability.md).
+- [Deploying](docs/deploying.md): from your laptop or GitHub, and why install scripts are blocked.
+- [Timing, metrics and logs](docs/observability.md): `Server-Timing`, Analytics Engine and log lines.
 - [How it works](docs/how-it-works.md): one request through the Worker, and what stackpose never does with your data.
 
-They're all listed in [docs/](docs/README.md), with the packages' own pages.
+The [docs index](docs/README.md) also lists the packages' own pages, and the guides for working on stackpose.
 
 ## Packages
 

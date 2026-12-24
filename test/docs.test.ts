@@ -128,6 +128,19 @@ test('every page in docs/ is listed in the README or in CONTRIBUTING', () => {
   for (const page of pages) assert.ok(listed.has(page), page);
 });
 
+test("each docs list entry is a link, a colon and what's on the page, and the README lists what the index does", () => {
+  const entries = (text: string) => text.split('\n').filter((line) => line.startsWith('- '));
+  const section = (text: string, heading: string) => text.split(/^## /m).find((part) => part.startsWith(`${heading}\n`)) ?? '';
+  const index = read('docs/README.md');
+  const lists = [section(read('README.md'), 'Documentation'), ...['Using stackpose', 'The packages', 'Working on stackpose'].map((heading) => section(index, heading))];
+  for (const list of lists) {
+    assert.ok(entries(list).length > 0, list.slice(0, 40));
+    for (const line of entries(list)) assert.match(line, /^- \[[^\]]+\]\([^)\s]+\): [a-z`][^[]*\.$/, line);
+  }
+  const pages = (list: string) => entries(list).map((line) => line.replace('](docs/', ']('));
+  assert.deepEqual(pages(lists[0]!), entries(lists[1]!));
+});
+
 test('the README opens with its badges, tagline and picture, as brim does', () => {
   const readme = read('README.md');
   const [title, , ...rest] = readme.split('\n');

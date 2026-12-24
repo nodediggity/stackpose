@@ -18,9 +18,12 @@
 
 - [`@stackpose/cloudflare`](../packages/cloudflare/README.md): `createWorker` and its options.
 - [`@stackpose/core`](../packages/core/README.md): the engine, for running stackpose somewhere other than Workers.
-- [The GitHub Action](../action/README.md), which checks a project on every pull request.
+- [The GitHub Action](../action/README.md): checking a project on every pull request.
 
 ## Working on stackpose
 
 - [Contributing](../CONTRIBUTING.md): setting up, making a change, and opening a pull request.
-- [Architecture](development/architecture.md), [testing](development/testing.md), [CI](development/ci.md) and [releasing](development/releasing.md).
+- [Architecture](development/architecture.md): the packages, what each may depend on, and how the engine is laid out.
+- [Testing](development/testing.md): running the tests and the starter check, and writing a test.
+- [CI](development/ci.md): what each job checks, and the one check `main` requires.
+- [Releasing](development/releasing.md): publishing a version to npm.
