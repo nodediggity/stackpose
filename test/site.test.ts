@@ -333,8 +333,9 @@ test('both pages follow the system light or dark setting', () => {
   const css = readFileSync(join(site, 'assets/site.css'), 'utf8');
   assert.match(css, /color-scheme: light dark;/);
   const dark = css.match(/@media \(prefers-color-scheme: dark\) \{\s*:root \{([^}]*)\}/);
-  assert.ok(dark, 'site.css has no dark colours');
-  for (const token of ['--bg', '--panel', '--ink', '--signal-text']) assert.match(dark[1], new RegExp(`${token}:`), token);
+  const colours = dark?.[1];
+  assert.ok(colours, 'site.css has no dark colours');
+  for (const token of ['--bg', '--panel', '--ink', '--signal-text']) assert.match(colours, new RegExp(`${token}:`), token);
   for (const page of ['index.html', '404.html']) {
     const html = readFileSync(join(site, page), 'utf8');
     assert.match(html, /<meta name="color-scheme" content="light dark">/, page);
