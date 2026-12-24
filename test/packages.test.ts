@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -51,8 +51,16 @@ test('the CLI is published as stackpose, the name npx stackpose looks up, and th
   assert.deepEqual(folders.map((folder) => manifest(folder).name), ['@stackpose/core', '@stackpose/cloudflare', 'stackpose']);
 });
 
-test('the release is 1.0.0', () => {
-  assert.equal(manifest('core').version, '1.0.0');
+test("the packages' version is a release, with its notes written", () => {
+  const { version } = manifest('core');
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.ok(existsSync(join(root, 'release-notes', `${version}.md`)), `release-notes/${version}.md`);
+});
+
+test("the Action's README pins the Action to the packages' version", () => {
+  const pins = [...readFileSync(join(root, 'action', 'README.md'), 'utf8').matchAll(/stackpose\/action@(v[\d.]+)|`@(v\d+\.\d+\.\d+)`/g)].map((match) => match[1] ?? match[2]);
+  assert.ok(pins.length >= 2, pins.join(', '));
+  for (const pin of pins) assert.equal(pin, `v${manifest('core').version}`);
 });
 
 // npm runs these on its own when a package is installed, so they're how a bad package runs its code.

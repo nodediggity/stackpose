@@ -21,7 +21,11 @@ A release is a version tag on `main`. Releases are made by the maintainer, and e
    git push -f origin v1
    ```
 
-Once npm lists the workflow as each package's trusted publisher (this repository, `release.yml` and the `release` environment), no npm token is needed. Until then, the workflow signs in with the `release` environment's `NPM_TOKEN` secret.
+## Signing in to npm
+
+No npm token is stored anywhere. Each package lists this workflow as its trusted publisher on npmjs.com: the `nodediggity/stackpose` repository, `release.yml` and the `release` environment. npm signs the workflow in with its OIDC token, and checks it's that workflow before accepting a package.
+
+If a publish fails because npm can't sign the workflow in, check each package's **Settings › Trusted Publisher** on npmjs.com, then run the Release again. A package already published at that version is skipped, so running it again is safe.
 
 ## What the workflow checks
 
