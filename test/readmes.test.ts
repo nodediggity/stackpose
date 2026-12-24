@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import * as core from '@stackpose/core';
+import { help } from 'stackpose';
+
+const root = join(import.meta.dirname, '..');
+const read = (file: string) => readFileSync(join(root, file), 'utf8');
+const folders = ['core', 'cloudflare', 'cli'];
+const readmes = ['README.md', 'action/README.md', ...folders.map((folder) => `packages/${folder}/README.md`)];
+const name = (folder: string) => (JSON.parse(read(`packages/${folder}/package.json`)) as { name: string }).name;
+
+/** Every link target in a Markdown file, from `[text](target)`. */
+const links = (markdown: string) => [...markdown.matchAll(/\]\(([^)\s]+)\)/g)].map((match) => match[1]!);
+
+test('no README says stackpose is unpublished or unfinished', () => {
+  for (const file of readmes) assert.doesNotMatch(read(file), /not (yet )?published|published to npm yet|being built|not usable/i, file);
+});
+
+for (const folder of folders) {
+  test(`${folder}'s README, its page on npm, is titled with its package name and links only to full addresses`, () => {
+    const readme = read(`packages/${folder}/README.md`);
+    assert.equal(readme.split('\n')[0], `# ${name(folder)}`);
+    for (const target of links(readme)) assert.match(target, /^(https:\/\/|#)/, `${folder}: ${target}`);
+  });
+}
+
+test("the root README's links within the repository all lead somewhere", () => {
+  for (const file of ['README.md', 'CONTRIBUTING.md']) {
+    for (const target of links(read(file)).filter((link) => !/^(https?:|#|mailto:)/.test(link))) {
+      assert.ok(existsSync(join(root, dirname(file), target.split('#')[0]!)), `${file}: ${target}`);
+    }
+  }
+});
+
+test('the root README starts a project with the real CLI, and the starter has the scripts it names', () => {
+  const readme = read('README.md');
+  assert.ok(readme.includes(`npx ${name('cli')} init my-app`), 'init');
+  const scripts = (JSON.parse(read('packages/cli/templates/basic/package.json')) as { scripts: Record<string, string> }).scripts;
+  for (const script of ['dev', 'deploy']) {
+    assert.ok(readme.includes(`npm run ${script}`), script);
+    assert.ok(script in scripts, `the starter has no ${script} script`);
+  }
+});
+
+test("the CLI's README covers every command its help lists", () => {
+  const commands = [...help.matchAll(/^ {2}stackpose ([a-z]+)/gm)].map((match) => match[1]!);
+  assert.ok(commands.length >= 5, commands.join(' '));
+  const readme = read('packages/cli/README.md');
+  for (const command of commands) assert.ok(readme.includes(`stackpose ${command}`), command);
+});
+
+test("the engine's README imports only what the engine exports", () => {
+  const readme = read('packages/core/README.md');
+  const imported = [...readme.matchAll(/import \{([^}]+)\} from '@stackpose\/core'/g)].flatMap((match) =>
+    match[1]!.split(',').map((part) => part.trim().replace(/^type /, '')).filter(Boolean),
+  );
+  assert.ok(imported.length > 0, 'no import from @stackpose/core');
+  for (const id of imported) assert.ok(id in core || /^[A-Z]/.test(id), id);
+});
