@@ -1,34 +1,56 @@
 # stackpose
 
-[![CI](https://github.com/nodediggity/stackpose/actions/workflows/ci.yml/badge.svg)](https://github.com/nodediggity/stackpose/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/nodediggity/stackpose/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/nodediggity/stackpose/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/stackpose?style=flat-square&color=2979ff&label=npm)](https://www.npmjs.com/package/stackpose)
+[![Node 22.18+](https://img.shields.io/badge/node-22.18%2B-1d1c1a?style=flat-square)](#requirements)
+[![Website](https://img.shields.io/badge/site-stackpose.com-1f5fd6?style=flat-square)](https://stackpose.com)
+[![License: MIT](https://img.shields.io/github/license/nodediggity/stackpose?style=flat-square&color=46433e)](LICENSE)
 
 > A backend-for-frontend you configure in YAML, running on the edge.
 
-Describe a screen in `stackpose.yaml`: the upstream calls it needs and the shape it wants back. stackpose turns that into a Cloudflare Worker in your own account. One call from your app fans out to your APIs in parallel, joins the results and returns only the fields the screen renders. It's for mobile and web teams with little or no backend capacity, and for screens that stitch several REST calls together.
+A screen in your app often needs three or four API calls, and uses a handful of fields from each. With stackpose you describe that screen once, in `stackpose.yaml`: the calls it makes and the shape it wants back. It runs as a Cloudflare Worker in your own account. Your app makes one call, and the Worker calls your APIs in parallel, joins their answers and sends back only the fields the screen shows. It's made for mobile and web teams with little or no backend help.
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/one-call-dark.svg">
+  <img src="docs/images/one-call-light.svg" alt="An app sends one request to stackpose, which calls a users, a posts and an albums API in parallel and sends back one small response" width="760">
+</picture>
+</p>
 
 ## Quick start
-
-You need Node 22.19 or later and a Cloudflare account.
 
 ```sh
 npx stackpose init my-app
 cd my-app
 npm install
-npm run dev        # serves the starter route on http://localhost:8787, rebuilding on each save
+npm run dev
 ```
 
-Then open `http://localhost:8787/users/1/overview`, and edit `stackpose.yaml` to call your own APIs. When it's ready:
+`init` makes a project with a config, a Worker entry, `wrangler.toml` and a GitHub workflow. `npm run dev` serves it on http://localhost:8787 and rebuilds whenever you save. Open http://localhost:8787/users/1/overview, then change `stackpose.yaml` to call your own APIs. When you're ready to put it on Cloudflare:
 
 ```sh
 npx wrangler login
-npm run deploy     # validates, builds and deploys the Worker to your account
+npm run deploy
 ```
 
-The starter also has a GitHub workflow that checks every pull request and deploys `main`.
+The project's workflow checks every pull request with the [stackpose GitHub Action](action/README.md), and deploys `main` once you've added your Cloudflare secrets to the repository.
+
+## Requirements
+
+- Node 22.18 or later. A project made by `init` needs Node 22.19, because Wrangler does.
+- A Cloudflare account to deploy to. The free plan is enough to start.
 
 ## A route
 
+This config serves `GET /users/:id/overview`. It reads a user and their latest posts, and answers with two fields:
+
 ```yaml
+version: 1
+
+upstreams:
+  api:
+    baseUrl: https://jsonplaceholder.typicode.com
+
 routes:
   - path: /users/:id/overview
     steps:
@@ -38,8 +60,8 @@ routes:
       posts:
         upstream: api
         path: /posts
-        query: { userId: "${request.params.id}" }
-        onError: omit      # a failing posts call doesn't blank the screen
+        query: { userId: "${request.params.id}", _limit: "3" }
+        onError: omit      # if posts fails, the screen still gets the user
     respond:
       name: $user.name
       latestPosts:
@@ -47,27 +69,39 @@ routes:
         to: { id: $.id, title: $.title }
 ```
 
-`user` and `posts` run in parallel, and the app gets back only `name` and `latestPosts`.
+`user` and `posts` don't read each other's answers, so they run at the same time. A step that read `${user.id}` would wait for `user` instead. `respond` picks what the app gets back, and everything else the APIs sent stays behind. `npx stackpose validate` checks a config like this one, and points to the line of anything wrong.
 
-## Learn more
+## Documentation
 
-- [The guide](packages/cloudflare/README.md): secrets and upstream sign-in, app versions, caching, OpenAPI for typed clients, metrics and errors.
+- [The guide](packages/cloudflare/README.md): secrets and upstream sign-in, app versions, caching, OpenAPI for typed clients, deploying, metrics and errors.
 - [The command line](packages/cli/README.md): `init`, `validate`, `build` and `dev`.
 - [The GitHub Action](action/README.md), which checks a project on every pull request.
 - [The engine](packages/core/README.md), for running stackpose somewhere other than Workers.
-- [stackpose.com](https://stackpose.com)
 
 ## Packages
 
 | Package | What it is |
 |---|---|
-| [`stackpose`](packages/cli) | The command line: make, check, build and run a project |
-| [`@stackpose/cloudflare`](packages/cloudflare) | Turns a config into a Cloudflare Workers module |
-| [`@stackpose/core`](packages/core) | The engine: validates a config and serves its routes, on web-standard `fetch` only |
+| [`stackpose`](https://www.npmjs.com/package/stackpose) | The command line, which makes, checks, builds and runs a project |
+| [`@stackpose/cloudflare`](https://www.npmjs.com/package/@stackpose/cloudflare) | Turns a config into a Cloudflare Workers module |
+| [`@stackpose/core`](https://www.npmjs.com/package/@stackpose/core) | The engine, which checks a config and serves its routes using only web-standard APIs |
+
+Each one is published by this repository's release workflow, with npm provenance.
+
+## Building from source
+
+```sh
+git clone https://github.com/nodediggity/stackpose.git
+cd stackpose
+npm ci
+npm test
+```
+
+`npm test` type-checks every package and runs every test, straight from the TypeScript source.
 
 ## Contributing
 
-How to build and test stackpose, and how to send a pull request, is in [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, see [SECURITY.md](SECURITY.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) covers setting up, testing and opening a pull request. CI tests every change on Node 22.18 and 26, and runs a starter project on the real Workers runtime. To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 

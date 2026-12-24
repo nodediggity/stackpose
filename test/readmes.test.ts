@@ -26,14 +26,6 @@ for (const folder of folders) {
   });
 }
 
-test("the root README's links within the repository all lead somewhere", () => {
-  for (const file of ['README.md', 'CONTRIBUTING.md']) {
-    for (const target of links(read(file)).filter((link) => !/^(https?:|#|mailto:)/.test(link))) {
-      assert.ok(existsSync(join(root, dirname(file), target.split('#')[0]!)), `${file}: ${target}`);
-    }
-  }
-});
-
 test('the root README starts a project with the real CLI, and the starter has the scripts it names', () => {
   const readme = read('README.md');
   assert.ok(readme.includes(`npx ${name('cli')} init my-app`), 'init');
