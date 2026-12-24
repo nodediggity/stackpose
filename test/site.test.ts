@@ -183,3 +183,65 @@ test('the config section says truly which steps run together and which waits', (
   assert.deepEqual(dependencies(result.config.routes[0]! as Parameters<typeof dependencies>[0]), { user: [], posts: [], albums: ['user'] });
   assert.match(text(read('index.html')), /In it,\s+user\s+and\s+posts\s+run at the same time, and\s+albums\s+follows once\s+user\s+arrives\./);
 });
+
+/** The part of the home page inside the element with this id. */
+function part(id: string): string {
+  const html = read('index.html');
+  const start = html.indexOf(`id="${id}"`);
+  assert.ok(start >= 0, `no #${id}`);
+  const end = html.indexOf('</section>', start);
+  return html.slice(start, end);
+}
+
+const template = (file: string) => readFileSync(join(import.meta.dirname, '..', 'packages', 'cli', 'templates', 'basic', file), 'utf8');
+
+test('nine features: the six from the preview, made true for 1.0.0, and three it added', () => {
+  const titles = [...part('features').matchAll(/<dt>([\s\S]*?)<\/dt>/g)].map((match) => shown(match[1]!).trim());
+  assert.deepEqual(titles, [
+    'Parallel unless one call needs another',
+    'You decide what a failure means',
+    'Responses sized for a phone',
+    'Nothing is forwarded by accident',
+    'Checked before it ships',
+    'Timing included',
+    "Caching that can't leak",
+    'Typed clients from your config',
+    'One config for every app version',
+  ]);
+  assert.equal([...part('features').matchAll(/<dd>/g)].length, 9);
+});
+
+test('the deploy steps name what init really makes, and the secrets its workflow really reads', async () => {
+  const deploy = text(part('deploy'));
+  const commands = [...part('deploy').matchAll(/<pre[^>]*><code>([^<]*)<\/code><\/pre>/g)].map((match) => shown(match[1]!));
+  assert.deepEqual(commands, [example('command').trim(), 'npx stackpose validate']);
+  const made = await run(['init', 'my-app']);
+  for (const file of ['stackpose.yaml', 'wrangler.toml', 'src/worker.ts', '.github/workflows/deploy.yml']) {
+    assert.ok(existsSync(join(made.dir, 'my-app', file)), file);
+  }
+  assert.match(deploy, /stackpose\.yaml, a Worker entry, wrangler\.toml and a GitHub Actions workflow/);
+  for (const secret of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID']) {
+    assert.match(deploy, new RegExp(secret));
+    assert.match(template('_github/workflows/deploy.yml'), new RegExp(`secrets\\.${secret}`));
+  }
+  assert.match(deploy, /npm run dev/);
+  assert.match(template('package.json'), /"dev": "stackpose dev"/);
+});
+
+test('the fit section keeps its two lists, and its Smart Placement claim is true of the starter', () => {
+  const fit = part('fit');
+  assert.equal([...fit.matchAll(/<li>/g)].length, 7);
+  assert.match(text(fit), /Smart Placement/);
+  assert.match(template('wrangler.toml'), /\[placement\]\nmode = "smart"/);
+});
+
+test('the roadmap lists only what comes after 1.0.0, and no hosted version', () => {
+  const rows = [...part('roadmap').matchAll(/<li>[\s\S]*?<\/li>/g)].map((match) => match[0]);
+  assert.equal(rows.length, 6);
+  for (const row of rows) {
+    const name = shown(row.match(/<strong>([\s\S]*?)<\/strong>/)?.[1] ?? '');
+    assert.doesNotMatch(name, /^(Caching|Metrics|OpenAPI output|App versions)$/, 'shipped in 1.0.0');
+    assert.match(row, /class="tag[^"]*">(Next|Planned|Exploring)</, name);
+  }
+  assert.doesNotMatch(text(part('roadmap')), /hosted/i);
+});

@@ -113,22 +113,84 @@
         </div>
       </div>
     </section>
-    <section id="deploy" aria-labelledby="deploy-title">
+    <section id="features" aria-labelledby="features-title">
+      <div class="container">
+        <p class="eyebrow">Features</p>
+        <h2 id="features-title">Built for the unglamorous parts of a BFF</h2>
+        <dl class="features">
+          <div><dt>Parallel unless one call needs another</dt><dd>Steps run together. A step that uses another step&#39;s result waits for it. You never write a dependency list, and a typo or a loop fails validation instead of production.</dd></div>
+          <div><dt>You decide what a failure means</dt><dd>Per step, fail the whole screen, leave one field out, fall back to a default, or send what worked and list what didn&#39;t. Timeouts are per step, and GET calls can retry.</dd></div>
+          <div><dt>Responses sized for a phone</dt><dd>Pick the fields a screen renders, map and filter lists, count them, and turn money and dates into what the app wants. The app downloads what it draws and nothing else.</dd></div>
+          <div><dt>Nothing is forwarded by accident</dt><dd>An app&#39;s headers reach an upstream only where you list them. Upstreams sign in with a forwarded token, an API key, a bearer token or OAuth2 client credentials, and secrets are never logged or returned.</dd></div>
+          <div><dt>Checked before it ships</dt><dd><code>stackpose validate</code> catches unknown keys and upstreams, bad references, circular steps and malformed responses, each with its line. The GitHub Action runs it on every pull request.</dd></div>
+          <div><dt>Timing included</dt><dd>Every response from a route carries a Server-Timing header with each step&#39;s duration, and a hook sends the same numbers to your own metrics.</dd></div>
+          <div><dt>Caching that can&#39;t leak</dt><dd>Keep a GET route&#39;s answer for a while. A route whose upstreams see a user&#39;s token must vary on it, or validation refuses it, so no one gets another user&#39;s answer.</dd></div>
+          <div><dt>Typed clients from your config</dt><dd><code>stackpose build --openapi</code> writes an OpenAPI 3.1 document from your routes, ready for Swift, Kotlin or TypeScript client generators.</dd></div>
+          <div><dt>One config for every app version</dt><dd>Give a route versions, and each release of your app gets the answer it was built for, chosen by the version it sends.</dd></div>
+        </dl>
+      </div>
+    </section>
+    <section id="deploy" class="band-dark" aria-labelledby="deploy-title">
       <div class="container">
         <p class="eyebrow">Deploy</p>
         <h2 id="deploy-title">From repo to edge in three steps</h2>
+        <ol class="steps">
+          <li>
+            <h3><span class="step-number" aria-hidden="true">1</span>Scaffold</h3>
+            <pre><code>npx @stackpose/cli init my-app</code></pre>
+            <p>Creates stackpose.yaml, a Worker entry, wrangler.toml and a GitHub Actions workflow. The starter route runs against a public demo API.</p>
+          </li>
+          <li>
+            <h3><span class="step-number" aria-hidden="true">2</span>Check</h3>
+            <pre><code>npx stackpose validate</code></pre>
+            <p>Run it locally or let CI do it. <code>npm run dev</code> serves the Worker on localhost:8787.</p>
+          </li>
+          <li>
+            <h3><span class="step-number" aria-hidden="true">3</span>Merge</h3>
+            <p>Pushes to main deploy the Worker to Cloudflare. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as repository secrets once.</p>
+          </li>
+        </ol>
       </div>
     </section>
     <section id="fit" aria-labelledby="fit-title">
       <div class="container">
         <p class="eyebrow">Fit</p>
-        <h2 id="fit-title">Where it fits, and where it doesn't</h2>
+        <h2 id="fit-title">Where it fits, and where it doesn&#39;t</h2>
+        <div class="fit-grid">
+          <div class="card fit-card">
+            <h3>A good fit</h3>
+            <ul class="fit-good">
+              <li>A screen that stitches several REST calls together</li>
+              <li>Backends you can&#39;t change, or don&#39;t own</li>
+              <li>Small teams with no backend capacity</li>
+              <li>Heavy payloads that slow down mobile networks</li>
+            </ul>
+          </div>
+          <div class="card fit-card">
+            <h3>Look elsewhere for</h3>
+            <ul class="fit-elsewhere">
+              <li>Business rules. Keep them in your services, or the BFF becomes a second backend.</li>
+              <li>Writes that must succeed across systems together.</li>
+              <li>A federated graph shared by many teams. GraphQL federation tools fit that better.</li>
+            </ul>
+          </div>
+        </div>
+        <p class="fit-note">Running at the edge doesn&#39;t make a BFF faster by itself. If your origin sits in one region, a Worker far from it adds distance to every upstream call. The starter project turns on Cloudflare&#39;s Smart Placement to run the Worker near your origin. Measure with the Server-Timing header before you assume a win.</p>
       </div>
     </section>
-    <section id="roadmap" aria-labelledby="roadmap-title">
+    <section id="roadmap" class="band-light" aria-labelledby="roadmap-title">
       <div class="container">
         <p class="eyebrow">Roadmap</p>
-        <h2 id="roadmap-title">What's next</h2>
+        <h2 id="roadmap-title">What&#39;s next</h2>
+        <p class="section-lede">Everything above works today. These come next.</p>
+        <ul class="roadmap">
+          <li><strong>Preview deploys</strong><span>A Worker for each pull request, to try a config before it merges.</span><span class="tag tag-next">Next</span></li>
+          <li><strong>Native clients</strong><span>Swift and Kotlin code generated straight from your config.</span><span class="tag">Planned</span></li>
+          <li><strong>Stale-while-revalidate</strong><span>Answer from the cache while a fresh answer loads, with KV as a store.</span><span class="tag">Planned</span></li>
+          <li><strong>OpenTelemetry</strong><span>Send each step&#39;s timing to your tracing.</span><span class="tag">Planned</span></li>
+          <li><strong>More runtimes</strong><span>A Node adapter and a container, then Deno, Vercel, Netlify and Lambda.</span><span class="tag">Planned</span></li>
+          <li><strong>Richer shaping</strong><span>Text, maths and comparisons in respond, and TypeScript for steps that outgrow config.</span><span class="tag">Exploring</span></li>
+        </ul>
       </div>
     </section>
   </main>
