@@ -41,11 +41,9 @@ jobs:
           npm ci --ignore-scripts
           npm test
           npm run build
-      # Until each package has a trusted publisher on npm, NPM_TOKEN, a secret of the release environment
-      # alone, signs in. Once it's deleted, npm signs in through GitHub's OIDC token.
+      # No npm token: each package lists this workflow and the release environment as its trusted
+      # publisher, so npm signs in with the job's OIDC token (id-token: write above).
       - name: Publish to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           for folder in packages/core packages/cloudflare packages/cli; do
             name=$(node -p "require('./$folder/package.json').name")

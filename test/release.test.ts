@@ -20,8 +20,9 @@ function fixture(version: string, notes: Record<string, string> = {}, cliVersion
   return dir;
 }
 
-test('this repository is ready to release v1.0.0', () => {
-  assert.deepEqual(releaseProblems('v1.0.0', root), []);
+test("this repository is ready to release its packages' version", () => {
+  const { version } = JSON.parse(readFileSync(join(root, 'packages', 'core', 'package.json'), 'utf8')) as { version: string };
+  assert.deepEqual(releaseProblems(`v${version}`, root), []);
 });
 
 test('a tag that matches every package, with written notes, is ready', () => {
@@ -107,14 +108,14 @@ test('the release workflow checks the tag, the versions, the notes and the tests
   for (const step of steps) assert.equal((step as { 'continue-on-error'?: unknown })['continue-on-error'], undefined, step.name);
 });
 
-test('the release workflow publishes each package in order, once, and only the publish step sees the npm token', () => {
+test('the release workflow publishes each package in order, once, with no npm token: npm signs in as a trusted publisher', () => {
   const job = Object.values(workflow().jobs)[0]!;
   const publish = job.steps.find((step) => /npm publish/.test(step.run ?? ''))!;
   assert.match(publish.run!, /for folder in packages\/core packages\/cloudflare packages\/cli; do/);
   assert.match(publish.run!, /npm view "\$name@\$version" version/, 'a re-run skips what is already published');
-  assert.deepEqual(publish.env, { NODE_AUTH_TOKEN: '${{ secrets.NPM_TOKEN }}' });
+  assert.equal(publish.env, undefined);
   assert.equal(job.env, undefined);
-  for (const step of job.steps.filter((other) => other !== publish)) assert.doesNotMatch(JSON.stringify(step), /secrets\./, step.name);
+  assert.doesNotMatch(JSON.stringify(workflow()), /secrets\.|NODE_AUTH_TOKEN|NPM_TOKEN/);
 });
 
 test("the release workflow's actions are pinned by SHA, nothing is restored from a cache, and checkout keeps no credentials", () => {
