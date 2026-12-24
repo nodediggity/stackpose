@@ -245,3 +245,57 @@ test('the roadmap lists only what comes after 1.0.0, and no hosted version', () 
   }
   assert.doesNotMatch(text(part('roadmap')), /hosted/i);
 });
+
+test('the hero picture dims the unused fields, then grows the sent ones in turn, and shows its end at once with reduced motion', () => {
+  const css = read('assets/site.css');
+  assert.match(css, /@keyframes payload-dim \{ to \{ opacity: 0\.22; \} \}/);
+  assert.match(css, /\.drop \{[^}]*animation: payload-dim 700ms ease-out 900ms forwards;/);
+  assert.match(css, /\.sent \{[^}]*animation: response-grow [^;]* both;[^}]*animation-delay: calc\(1500ms \+ var\(--i, 0\) \* 80ms\);/);
+  const reduced = css.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}\n$/)?.[1] ?? '';
+  assert.ok(reduced, 'the reduced-motion rules come last, so they win over every animation');
+  assert.match(reduced, /animation-duration: 0\.01ms !important;/);
+  assert.match(reduced, /animation-delay: 0ms !important;/);
+  // The end state is set outright, so it shows even where animations never run.
+  assert.match(reduced, /\.drop \{ animation: none; opacity: 0\.22; \}/);
+  assert.match(reduced, /\.sent \{ animation: none; \}/);
+  const order = [...read('index.html').matchAll(/class="sent" style="[^"]*--i: (\d+)"/g)].map((match) => Number(match[1]));
+  assert.deepEqual(order, [0, 1, 2, 3, 4]);
+});
+
+/** Runs the page's one inline script against a stand-in page, as a browser would on load. */
+async function loadScript(clipboard: { writeText(text: string): Promise<void> } | undefined) {
+  const html = read('index.html');
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+  assert.equal(scripts.length, 1, 'one script');
+  assert.doesNotMatch(scripts[0]![1]!, /src=/);
+  const button = { hidden: true, textContent: 'Copy', listeners: [] as (() => Promise<void> | void)[], addEventListener(_: string, f: () => void) { this.listeners.push(f); } };
+  const label = { textContent: 'Copy' };
+  const command = { textContent: shown(example('command')) };
+  const document = {
+    querySelector(selector: string) {
+      return ({ '[data-copy]': button, '[data-copy] [data-label]': label, '[data-example="command"]': command } as Record<string, unknown>)[selector] ?? null;
+    },
+  };
+  const timers: (() => void)[] = [];
+  const run = new Function('document', 'navigator', 'setTimeout', scripts[0]![2]!);
+  run(document, { clipboard }, (f: () => void) => timers.push(f));
+  return { button, label, timers };
+}
+
+test('the Copy button appears only with JavaScript, copies the command and says so', async () => {
+  assert.match(read('index.html'), /<button type="button" class="copy" data-copy hidden aria-label="Copy command">/);
+  const copied: string[] = [];
+  const page = await loadScript({ writeText: async (text) => void copied.push(text) });
+  assert.equal(page.button.hidden, false);
+  await page.button.listeners[0]!();
+  assert.deepEqual(copied, ['npx @stackpose/cli init my-app']);
+  assert.equal(page.label.textContent, 'Copied');
+  page.timers.forEach((later) => later());
+  assert.equal(page.label.textContent, 'Copy');
+});
+
+test('without a clipboard the button stays hidden, and the command can still be selected', async () => {
+  const page = await loadScript(undefined);
+  assert.equal(page.button.hidden, true);
+  assert.match(read('assets/site.css'), /\.command pre \{[^}]*user-select: all;/);
+});
