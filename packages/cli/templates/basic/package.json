@@ -14,7 +14,7 @@
     "@stackpose/core": "__VERSION__"
   },
   "devDependencies": {
-    "@stackpose/cli": "__VERSION__",
+    "stackpose": "__VERSION__",
     "wrangler": "^4.177.0"
   }
 }

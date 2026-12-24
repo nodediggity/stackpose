@@ -46,6 +46,10 @@ test('every package has one version, and depends on the others at exactly that v
   }
 });
 
+test('the CLI is published as stackpose, the name npx stackpose looks up, and the rest under @stackpose', () => {
+  assert.deepEqual(folders.map((folder) => manifest(folder).name), ['@stackpose/core', '@stackpose/cloudflare', 'stackpose']);
+});
+
 test('the release is 1.0.0', () => {
   assert.equal(manifest('core').version, '1.0.0');
 });

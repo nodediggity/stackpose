@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { help } from '@stackpose/cli';
+import { help } from 'stackpose';
 import { run } from './helpers.ts';
 
 const config = `version: 1

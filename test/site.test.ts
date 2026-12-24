@@ -288,7 +288,7 @@ test('the Copy button appears only with JavaScript, copies the command and says 
   const page = await loadScript({ writeText: async (text) => void copied.push(text) });
   assert.equal(page.button.hidden, false);
   await page.button.listeners[0]!();
-  assert.deepEqual(copied, ['npx @stackpose/cli init my-app']);
+  assert.deepEqual(copied, ['npx stackpose init my-app']);
   assert.equal(page.label.textContent, 'Copied');
   page.timers.forEach((later) => later());
   assert.equal(page.label.textContent, 'Copy');

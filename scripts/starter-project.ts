@@ -3,12 +3,12 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const root = fileURLToPath(new URL('..', import.meta.url));
-const packages = ['core', 'cloudflare', 'cli'];
+const packages = ['core', 'cloudflare', 'cli'].map((folder) => `packages/${folder}`);
 export const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
 export function step(text: string): void {
@@ -21,12 +21,12 @@ export function sh(command: string, args: readonly string[], cwd: string): strin
 
 /** Packs the packages into `work`, makes `work/app` with `stackpose init`, and installs the tarballs there. */
 export async function makeStarterProject(work: string, change: (config: string) => string = (config) => config): Promise<string> {
-  step('packing @stackpose/core, @stackpose/cloudflare and @stackpose/cli');
-  sh(npm, ['pack', '--silent', ...packages.flatMap((name) => ['-w', `@stackpose/${name}`]), '--pack-destination', work], root);
-  const tarballs = Object.fromEntries(
-    (await readdir(work)).filter((file) => file.endsWith('.tgz')).map((file) => [`@stackpose/${file.split('-')[1]}`, `file:${join(work, file)}`]),
-  );
-  assert.deepEqual(Object.keys(tarballs).sort(), packages.map((name) => `@stackpose/${name}`).sort());
+  step('packing @stackpose/core, @stackpose/cloudflare and stackpose');
+  const packed = JSON.parse(
+    sh(npm, ['pack', '--json', '--ignore-scripts', ...packages.flatMap((folder) => ['-w', folder]), '--pack-destination', work], root),
+  ) as { name: string; filename: string }[];
+  const tarballs = Object.fromEntries(packed.map(({ name, filename }) => [name, `file:${join(work, filename)}`]));
+  assert.deepEqual(Object.keys(tarballs).sort(), ['@stackpose/cloudflare', '@stackpose/core', 'stackpose']);
 
   step('stackpose init app');
   const app = join(work, 'app');
