@@ -65,9 +65,22 @@ type Workflow = {
 
 const workflow = () => parse(readFileSync(join(root, '.github', 'workflows', 'release.yml'), 'utf8')) as Workflow;
 
-test('the release workflow runs only for a pushed v tag, in the release environment the owner approves', () => {
+/** Whether a GitHub Actions tag filter matches a tag: `*` matches anything but `/`. */
+function matches(filter: string, tag: string): boolean {
+  const pattern = filter.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*');
+  return new RegExp(`^${pattern}$`).test(tag);
+}
+
+test('the release workflow runs for a version tag, never for a moved v1', () => {
+  const tags = (workflow().on as { push: { tags: string[] } }).push.tags;
+  for (const tag of ['v1.0.0', 'v12.3.45']) assert.ok(tags.some((filter) => matches(filter, tag)), tag);
+  for (const tag of ['v1', 'v1.0', 'latest']) assert.ok(!tags.some((filter) => matches(filter, tag)), tag);
+});
+
+test('the release workflow runs only for a pushed tag, in the release environment the owner approves', () => {
   const release = workflow();
-  assert.deepEqual(release.on, { push: { tags: ['v*'] } });
+  assert.deepEqual(Object.keys(release.on), ['push']);
+  assert.deepEqual(Object.keys(release.on['push'] as object), ['tags']);
   assert.deepEqual(release.permissions, { contents: 'read' });
   const jobs = Object.values(release.jobs);
   assert.equal(jobs.length, 1);
