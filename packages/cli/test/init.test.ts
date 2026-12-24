@@ -10,6 +10,7 @@ const template = new URL('../templates/basic/', import.meta.url);
 const made = [
   '.github/workflows/deploy.yml',
   '.gitignore',
+  '.npmrc',
   'package.json',
   'src/worker.ts',
   'stackpose.yaml',
@@ -45,6 +46,17 @@ test('the files are the template, with only the name and versions filled in', as
   }
   const pkg = await readFile(join(ran.dir, 'api/package.json'), 'utf8');
   assert.doesNotMatch(pkg, /__NAME__|__VERSION__/);
+});
+
+test("init's project runs no dependency's install script, on any npm version", async () => {
+  const ran = await run(['init', 'api']);
+  assert.equal(await readFile(join(ran.dir, 'api/.npmrc'), 'utf8'), [
+    '# No dependency runs a script of its own when it is installed. Scripts you run by name,',
+    '# such as npm run dev, still run. To run one package\'s, after reading it:',
+    '#   npm rebuild <package> --ignore-scripts=false',
+    'ignore-scripts=true',
+    '',
+  ].join('\n'));
 });
 
 test('init lists what it made and says what to do next', async () => {
@@ -83,6 +95,7 @@ test('init never overwrites, and says what each skipped file means', async () =>
     'api/package.json': '{"name": "mine"}\n',
     'api/wrangler.toml': 'name = "mine"\n',
     'api/stackpose.yaml': 'version: 1\n',
+    'api/.npmrc': 'save-exact=true\n',
   });
   assert.equal(await readFile(join(ran.dir, 'api/package.json'), 'utf8'), '{"name": "mine"}\n');
   assert.equal(await readFile(join(ran.dir, 'api/stackpose.yaml'), 'utf8'), 'version: 1\n');
@@ -93,6 +106,7 @@ test('init never overwrites, and says what each skipped file means', async () =>
   assert.ok(lines.includes('  created src/worker.ts'));
   assert.match(ran.stdout, /\n! package\.json was already there: add the scripts "validate", "build", "dev" and "deploy", and the dependencies, from a new project\n/);
   assert.match(ran.stdout, /\n! wrangler\.toml was already there: it needs main = "src\/worker\.ts"\n/);
+  assert.match(ran.stdout, /\n! \.npmrc was already there: add ignore-scripts=true, so no dependency runs a script when it's installed\n/);
   assert.equal(ran.code, 0);
 });
 

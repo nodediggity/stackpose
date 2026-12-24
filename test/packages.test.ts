@@ -101,6 +101,8 @@ for (const folder of folders) {
     const allowed = new Set(['dist', 'schema', 'templates', 'README.md', 'LICENSE', 'package.json']);
     for (const file of files) assert.ok(allowed.has(file.split('/')[0]!), file);
     for (const needed of ['README.md', 'LICENSE', 'package.json']) assert.ok(files.includes(needed), needed);
+    // npm never publishes a file named .npmrc, so the starter's is _npmrc.
+    if (folder === 'cli') assert.ok(files.includes('templates/basic/_npmrc'), 'the starter has no _npmrc');
     assert.ok(files.some((file) => file.startsWith('dist/') && file.endsWith('.js')), 'dist');
     assert.ok(files.some((file) => file.startsWith('dist/') && file.endsWith('.d.ts')), 'types');
     // The starter template is a project of its own, with its own src/.

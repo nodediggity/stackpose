@@ -8,7 +8,7 @@ import { version } from './version.ts';
 const template = fileURLToPath(new URL('../templates/basic/', import.meta.url));
 
 // npm leaves dot files out of a package, so the template names them without the dot.
-const renamed: { readonly [name: string]: string } = { _gitignore: '.gitignore', _github: '.github' };
+const renamed: { readonly [name: string]: string } = { _gitignore: '.gitignore', _github: '.github', _npmrc: '.npmrc' };
 
 // Only these hold the placeholders.
 const filled = new Set(['package.json', 'wrangler.toml', '.github/workflows/deploy.yml']);
@@ -20,6 +20,7 @@ const exists = Symbol('exists');
 const skippedMeans: { readonly [file: string]: string } = {
   'package.json': 'add the scripts "validate", "build", "dev" and "deploy", and the dependencies, from a new project',
   'wrangler.toml': 'it needs main = "src/worker.ts"',
+  '.npmrc': "add ignore-scripts=true, so no dependency runs a script when it's installed",
 };
 
 /**

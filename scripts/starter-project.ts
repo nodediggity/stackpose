@@ -42,7 +42,8 @@ export async function makeStarterProject(work: string, change: (config: string) 
   const config = join(app, 'stackpose.yaml');
   await writeFile(config, change(await readFile(config, 'utf8')));
 
-  step('npm install');
+  step('npm install, with every install script blocked by the starter\'s .npmrc');
+  assert.equal(sh(npm, ['config', 'get', 'ignore-scripts'], app).trim(), 'true');
   sh(npm, ['install', '--no-audit', '--no-fund'], app);
   return app;
 }
