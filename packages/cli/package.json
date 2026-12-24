@@ -1,6 +1,6 @@
 {
   "name": "stackpose",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Scaffold, validate and build stackpose projects",
   "keywords": [
     "stackpose",
@@ -40,7 +40,7 @@
     "templates"
   ],
   "dependencies": {
-    "@stackpose/core": "1.1.1",
+    "@stackpose/core": "1.2.0",
     "yaml": "2.9.1"
   },
   "publishConfig": {
