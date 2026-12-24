@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  # Only admins can create v* tags (a ruleset), and the release environment waits for the owner's approval.
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 20
+    permissions:
+      contents: write # the GitHub release
+      id-token: write # npm provenance, and publishing as a trusted publisher
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          registry-url: https://registry.npmjs.org
+          # No cache: nothing restored from an earlier run goes into what is published.
+      - name: The tag is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME isn't on main"; exit 1; }
+      - name: The tag matches every package, and has release notes
+        run: node scripts/release-check.ts "$GITHUB_REF_NAME"
+      - name: Install, test and build
+        run: |
+          npm ci
+          npm test
+          npm run build
+      # Until each package has a trusted publisher on npm, NPM_TOKEN, a secret of the release environment
+      # alone, signs in. Once it's deleted, npm signs in through GitHub's OIDC token.
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          for folder in packages/core packages/cloudflare packages/cli; do
+            name=$(node -p "require('./$folder/package.json').name")
+            version=$(node -p "require('./$folder/package.json').version")
+            if npm view "$name@$version" version > /dev/null 2>&1; then
+              echo "$name@$version is already published"
+            else
+              npm publish -w "$folder" --provenance --access public
+            fi
+          done
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          gh release create "$GITHUB_REF_NAME" --title "stackpose $version" \
+            --notes-file "release-notes/$version.md" --generate-notes --verify-tag
