@@ -12,7 +12,9 @@
   <meta property="og:image" content="https://stackpose.dev/images/link-preview.png">
   <meta property="og:image:alt" content="stackpose: one call from your app, the rest happens at the edge. Three upstream answers become one small response.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="theme-color" content="#f0f0f0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#131211" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/site.css">
 </head>
@@ -20,56 +22,54 @@
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="container">
-      <div class="header-start">
-        <a class="brand" href="#top" aria-label="stackpose home"><svg class="mark" viewBox="0 0 234 203" aria-hidden="true"><rect width="234" height="56" rx="9" fill="currentColor"/><rect y="81" width="153" height="41" rx="9" fill="currentColor"/><rect x="171" y="81" width="63" height="41" rx="9" fill="#2979ff"/><rect y="148" width="234" height="55" rx="9" fill="currentColor"/></svg><span class="brand-name">stackpose</span></a>
-        <span class="badge">Early preview</span>
-      </div>
+      <a class="brand" href="#top" aria-label="stackpose home"><svg class="mark" viewBox="0 0 234 203" aria-hidden="true"><rect width="234" height="56" rx="9" fill="currentColor"/><rect y="81" width="153" height="41" rx="9" fill="currentColor"/><rect x="171" y="81" width="63" height="41" rx="9" fill="var(--signal)"/><rect y="148" width="234" height="55" rx="9" fill="currentColor"/></svg><span>stackpose</span></a>
+      <span class="badge">Early preview</span>
       <nav class="nav" aria-label="Main">
-        <div class="nav-links">
-          <a href="#config">Config</a>
-          <a href="#deploy">Deploy</a>
-          <a href="#fit">Fit</a>
-          <a href="#roadmap">Roadmap</a>
-        </div>
-        <a class="button button-outline" href="https://github.com/nodediggity/stackpose">GitHub</a>
+        <a href="#config">Config</a>
+        <a href="#deploy">Deploy</a>
+        <a href="#fit">Fit</a>
+        <a href="#roadmap">Roadmap</a>
       </nav>
+      <a class="button button-outline button-small" href="https://github.com/nodediggity/stackpose">GitHub</a>
     </div>
   </header>
   <main id="main">
     <section class="hero" aria-labelledby="hero-title">
-      <div class="container hero-grid">
-        <div>
-          <h1 id="hero-title">One call from your app. The rest happens at the edge.</h1>
-          <p class="hero-lede">stackpose is an open-source backend-for-frontend you configure in YAML. It calls your APIs in parallel, joins the results and returns only the fields a screen needs.</p>
-          <div class="hero-actions">
-            <a class="button button-primary" href="#deploy">Get started</a>
-            <a class="button button-outline" href="https://github.com/nodediggity/stackpose">View on GitHub</a>
-          </div>
-          <div class="command">
-            <pre data-example="command"><code>npx @stackpose/cli init my-app</code></pre>
-            <button type="button" class="copy" data-copy hidden aria-label="Copy command"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3.5V9A1.5 1.5 0 0 0 4 10.5h1.5"/></svg><span data-label aria-live="polite">Copy</span></button>
-          </div>
+      <div class="container">
+        <span class="pill">open source · runs on Cloudflare Workers</span>
+        <h1 id="hero-title">One call from your app. <span class="accent">The rest happens at the edge.</span></h1>
+        <p class="hero-lede">stackpose is an open-source backend-for-frontend you configure in YAML. It calls your APIs in parallel, joins the results and returns only the fields a screen needs.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#deploy">Get started</a>
+          <a class="button button-soft" href="https://github.com/nodediggity/stackpose">View on GitHub</a>
         </div>
-        <figure class="card hero-visual">
-          <div class="card-header"><code>GET /users/1/overview</code><span>3 upstream calls</span></div>
+        <div class="command">
+          <span class="prompt" aria-hidden="true">$</span>
+          <pre data-example="command"><code>npx @stackpose/cli init my-app</code></pre>
+          <button type="button" class="copy" data-copy hidden aria-label="Copy command"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3.5V9A1.5 1.5 0 0 0 4 10.5h1.5"/></svg><span data-label aria-live="polite">Copy</span></button>
+        </div>
+        <figure class="hero-visual">
+          <div class="visual-head"><code>GET /users/1/overview</code><span>3 upstream calls</span></div>
           <div class="payloads" aria-hidden="true">
-              <div class="payload-row"><span class="row-label">user</span><span class="blocks"><span class="keep" style="flex-grow: 1"></span><span class="keep" style="flex-grow: 3"></span><span class="drop" style="flex-grow: 3"></span><span class="drop" style="flex-grow: 4"></span><span class="drop" style="flex-grow: 5"></span><span class="drop" style="flex-grow: 3"></span><span class="drop" style="flex-grow: 3"></span><span class="drop" style="flex-grow: 4"></span></span></div>
-              <div class="payload-row"><span class="row-label">posts</span><span class="blocks"><span class="drop" style="flex-grow: 2"></span><span class="keep" style="flex-grow: 1"></span><span class="keep" style="flex-grow: 5"></span><span class="drop" style="flex-grow: 9"></span></span></div>
-              <div class="payload-row"><span class="row-label">albums</span><span class="blocks"><span class="drop" style="flex-grow: 2"></span><span class="drop" style="flex-grow: 1"></span><span class="keep" style="flex-grow: 5"></span><span class="drop" style="flex-grow: 6"></span></span></div>
+            <div class="payload-row"><span class="row-label">user</span><span class="blocks"><span class="keep" style="flex-grow: 1"></span><span class="keep" style="flex-grow: 3"></span><span class="drop" style="flex-grow: 3"></span><span class="drop" style="flex-grow: 4"></span><span class="drop" style="flex-grow: 5"></span><span class="drop" style="flex-grow: 3"></span><span class="drop" style="flex-grow: 3"></span><span class="drop" style="flex-grow: 4"></span></span></div>
+            <div class="payload-row"><span class="row-label">posts</span><span class="blocks"><span class="drop" style="flex-grow: 2"></span><span class="keep" style="flex-grow: 1"></span><span class="keep" style="flex-grow: 5"></span><span class="drop" style="flex-grow: 9"></span></span></div>
+            <div class="payload-row"><span class="row-label">albums</span><span class="blocks"><span class="drop" style="flex-grow: 2"></span><span class="drop" style="flex-grow: 1"></span><span class="keep" style="flex-grow: 5"></span><span class="drop" style="flex-grow: 6"></span></span></div>
             <div class="payload-row sent-row"><span class="row-label">sent</span><span class="sent-blocks"><span class="sent-group" style="flex-grow: 4"><span class="sent" style="flex-grow: 1; --i: 0"></span><span class="sent" style="flex-grow: 3; --i: 1"></span></span><span class="sent-group" style="flex-grow: 6"><span class="sent" style="flex-grow: 1; --i: 2"></span><span class="sent" style="flex-grow: 5; --i: 3"></span></span><span class="sent-group" style="flex-grow: 5"><span class="sent" style="flex-grow: 5; --i: 4"></span></span></span></div>
           </div>
           <figcaption>Each row is an upstream response. Grey blocks are fields your screen never uses; blue blocks are the ones that make it into the single response your app receives.</figcaption>
         </figure>
       </div>
     </section>
-    <section id="config" class="band-light" aria-labelledby="config-title">
+    <section id="config" aria-labelledby="config-title">
       <div class="container">
-        <p class="eyebrow">Config</p>
-        <h2 id="config-title">Describe the screen, not the plumbing</h2>
-        <p class="section-lede">A route lists the calls a screen needs and the shape it wants back. This config returns the example response. In it, <code>user</code> and <code>posts</code> run at the same time, and <code>albums</code> follows once <code>user</code> arrives.</p>
+        <p class="eyebrow"><span>01</span> config</p>
+        <div class="split-head">
+          <h2 id="config-title">Describe the screen, not the plumbing</h2>
+          <p>A route lists the calls a screen needs and the shape it wants back. This config returns the example response. In it, <code>user</code> and <code>posts</code> run at the same time, and <code>albums</code> follows once <code>user</code> arrives.</p>
+        </div>
         <div class="example-grid">
-          <div class="card card-dark">
-            <div class="card-header"><code>stackpose.yaml</code></div>
+          <div class="panel panel-dark">
+            <div class="panel-head"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><code>stackpose.yaml</code></div>
             <pre class="code" tabindex="0" aria-label="Example stackpose.yaml" data-example="config"><code><span class="k">version</span>: 1
 <span class="k">upstreams</span>:
   <span class="k">api</span>:
@@ -99,8 +99,8 @@
         <span class="k">$map</span>: <span class="r">$albums</span>
         <span class="k">to</span>: { <span class="k">title</span>: <span class="r">$.title</span> }</code></pre>
           </div>
-          <div class="card">
-            <div class="card-header"><code data-example="request">GET /users/1/overview</code><span class="status">200</span></div>
+          <div class="panel">
+            <div class="panel-head"><code data-example="request">GET /users/1/overview</code><span class="status">200</span></div>
             <pre class="code code-wrap" tabindex="0" aria-label="Example response" data-example="response"><code>{
   <span class="k">&quot;user&quot;</span>: { <span class="k">&quot;id&quot;</span>: <span class="s">1</span>, <span class="k">&quot;name&quot;</span>: <span class="s">&quot;Leanne Graham&quot;</span> },
   <span class="k">&quot;latestPosts&quot;</span>: [
@@ -118,49 +118,54 @@
     </section>
     <section id="features" aria-labelledby="features-title">
       <div class="container">
-        <p class="eyebrow">Features</p>
-        <h2 id="features-title">Built for the unglamorous parts of a BFF</h2>
+        <p class="eyebrow"><span>02</span> features</p>
+        <div class="split-head">
+          <h2 id="features-title">Built for the unglamorous parts of a BFF</h2>
+          <p>The work that turns three API calls into one good screen, and keeps it working when one of them doesn&#39;t.</p>
+        </div>
         <dl class="features">
-          <div><dt>Parallel unless one call needs another</dt><dd>Steps run together. A step that uses another step&#39;s result waits for it. You never write a dependency list, and a typo or a loop fails validation instead of production.</dd></div>
-          <div><dt>You decide what a failure means</dt><dd>Per step, fail the whole screen, leave one field out, fall back to a default, or send what worked and list what didn&#39;t. Timeouts are per step, and GET calls can retry.</dd></div>
-          <div><dt>Responses sized for a phone</dt><dd>Pick the fields a screen renders, map and filter lists, count them, and turn money and dates into what the app wants. The app downloads what it draws and nothing else.</dd></div>
-          <div><dt>Nothing is forwarded by accident</dt><dd>An app&#39;s headers reach an upstream only where you list them. Upstreams sign in with a forwarded token, an API key, a bearer token or OAuth2 client credentials, and secrets are never logged or returned.</dd></div>
-          <div><dt>Checked before it ships</dt><dd><code>stackpose validate</code> catches unknown keys and upstreams, bad references, circular steps and malformed responses, each with its line. The GitHub Action runs it on every pull request.</dd></div>
-          <div><dt>Timing included</dt><dd>Every response from a route carries a Server-Timing header with each step&#39;s duration, and a hook sends the same numbers to your own metrics.</dd></div>
-          <div><dt>Caching that can&#39;t leak</dt><dd>Keep a GET route&#39;s answer for a while. A route whose upstreams see a user&#39;s token must vary on it, or validation refuses it, so no one gets another user&#39;s answer.</dd></div>
-          <div><dt>Typed clients from your config</dt><dd><code>stackpose build --openapi</code> writes an OpenAPI 3.1 document from your routes, ready for Swift, Kotlin or TypeScript client generators.</dd></div>
-          <div><dt>One config for every app version</dt><dd>Give a route versions, and each release of your app gets the answer it was built for, chosen by the version it sends.</dd></div>
+          <div><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M4 12h16M11 17h9"/></svg></span><dt>Parallel unless one call needs another</dt><dd>Steps run together. A step that uses another step&#39;s result waits for it. You never write a dependency list, and a typo or a loop fails validation instead of production.</dd></div>
+          <div><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h6m0 0 6-5m-6 5 6 5"/><circle cx="18" cy="7" r="1.6"/><circle cx="18" cy="17" r="1.6"/></svg></span><dt>You decide what a failure means</dt><dd>Per step, fail the whole screen, leave one field out, fall back to a default, or send what worked and list what didn&#39;t. Timeouts are per step, and GET calls can retry.</dd></div>
+          <div><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg></span><dt>Responses sized for a phone</dt><dd>Pick the fields a screen renders, map and filter lists, count them, and turn money and dates into what the app wants. The app downloads what it draws and nothing else.</dd></div>
+          <div><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><dt>Nothing is forwarded by accident</dt><dd>An app&#39;s headers reach an upstream only where you list them. Upstreams sign in with a forwarded token, an API key, a bearer token or OAuth2 client credentials, and secrets are never logged or returned.</dd></div>
+          <div><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg></span><dt>Checked before it ships</dt><dd><code>stackpose validate</code> catches unknown keys and upstreams, bad references, circular steps and malformed responses, each with its line. The GitHub Action runs it on every pull request.</dd></div>
+          <div><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19v-5M10 19V7M15 19v-8M20 19V10"/></svg></span><dt>Timing included</dt><dd>Every response from a route carries a Server-Timing header with each step&#39;s duration, and a hook sends the same numbers to your own metrics.</dd></div>
+          <div><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 4-8 4 8 4 8-4-8-4z"/><path d="m4 12 8 4 8-4M4 16l8 4 8-4"/></svg></span><dt>Caching that can&#39;t leak</dt><dd>Keep a GET route&#39;s answer for a while. A route whose upstreams see a user&#39;s token must vary on it, or validation refuses it, so no one gets another user&#39;s answer.</dd></div>
+          <div><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4c-2 0-3 1-3 3v2.5c0 1.2-.8 2.5-2 2.5 1.2 0 2 1.3 2 2.5V17c0 2 1 3 3 3M15 4c2 0 3 1 3 3v2.5c0 1.2.8 2.5 2 2.5-1.2 0-2 1.3-2 2.5V17c0 2-1 3-3 3"/></svg></span><dt>Typed clients from your config</dt><dd><code>stackpose build --openapi</code> writes an OpenAPI 3.1 document from your routes, ready for Swift, Kotlin or TypeScript client generators.</dd></div>
+          <div><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="9" width="12" height="11" rx="2"/><path d="M7 9V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-4"/></svg></span><dt>One config for every app version</dt><dd>Give a route versions, and each release of your app gets the answer it was built for, chosen by the version it sends.</dd></div>
         </dl>
       </div>
     </section>
-    <section id="deploy" class="band-dark" aria-labelledby="deploy-title">
+    <section id="deploy" aria-labelledby="deploy-title">
       <div class="container">
-        <p class="eyebrow">Deploy</p>
-        <h2 id="deploy-title">From repo to edge in three steps</h2>
-        <ol class="steps">
-          <li>
-            <h3><span class="step-number" aria-hidden="true">1</span>Scaffold</h3>
-            <pre><code>npx @stackpose/cli init my-app</code></pre>
-            <p>Creates stackpose.yaml, a Worker entry, wrangler.toml and a GitHub Actions workflow. The starter route runs against a public demo API.</p>
-          </li>
-          <li>
-            <h3><span class="step-number" aria-hidden="true">2</span>Check</h3>
-            <pre><code>npx stackpose validate</code></pre>
-            <p>Run it locally or let CI do it. <code>npm run dev</code> serves the Worker on localhost:8787.</p>
-          </li>
-          <li>
-            <h3><span class="step-number" aria-hidden="true">3</span>Merge</h3>
-            <p>Pushes to main deploy the Worker to Cloudflare. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as repository secrets once.</p>
-          </li>
-        </ol>
+        <div class="band-dark">
+          <p class="eyebrow"><span>03</span> deploy</p>
+          <h2 id="deploy-title">From repo to edge in three steps</h2>
+          <ol class="steps">
+            <li>
+              <h3><span class="step-number" aria-hidden="true">1</span>Scaffold</h3>
+              <pre><code>npx @stackpose/cli init my-app</code></pre>
+              <p>Creates stackpose.yaml, a Worker entry, wrangler.toml and a GitHub Actions workflow. The starter route runs against a public demo API.</p>
+            </li>
+            <li>
+              <h3><span class="step-number" aria-hidden="true">2</span>Check</h3>
+              <pre><code>npx stackpose validate</code></pre>
+              <p>Run it locally or let CI do it. <code>npm run dev</code> serves the Worker on localhost:8787.</p>
+            </li>
+            <li>
+              <h3><span class="step-number" aria-hidden="true">3</span>Merge</h3>
+              <p>Pushes to main deploy the Worker to Cloudflare. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as repository secrets once.</p>
+            </li>
+          </ol>
+        </div>
       </div>
     </section>
     <section id="fit" aria-labelledby="fit-title">
       <div class="container">
-        <p class="eyebrow">Fit</p>
-        <h2 id="fit-title">Where it fits, and where it doesn&#39;t</h2>
+        <p class="eyebrow"><span>04</span> fit</p>
+        <h2 id="fit-title" class="solo">Where it fits, and where it doesn&#39;t</h2>
         <div class="fit-grid">
-          <div class="card fit-card">
+          <div class="panel fit-panel">
             <h3>A good fit</h3>
             <ul class="fit-good">
               <li>A screen that stitches several REST calls together</li>
@@ -169,7 +174,7 @@
               <li>Heavy payloads that slow down mobile networks</li>
             </ul>
           </div>
-          <div class="card fit-card">
+          <div class="panel fit-panel">
             <h3>Look elsewhere for</h3>
             <ul class="fit-elsewhere">
               <li>Business rules. Keep them in your services, or the BFF becomes a second backend.</li>
@@ -181,11 +186,13 @@
         <p class="fit-note">Running at the edge doesn&#39;t make a BFF faster by itself. If your origin sits in one region, a Worker far from it adds distance to every upstream call. The starter project turns on Cloudflare&#39;s Smart Placement to run the Worker near your origin. Measure with the Server-Timing header before you assume a win.</p>
       </div>
     </section>
-    <section id="roadmap" class="band-light" aria-labelledby="roadmap-title">
+    <section id="roadmap" aria-labelledby="roadmap-title">
       <div class="container">
-        <p class="eyebrow">Roadmap</p>
-        <h2 id="roadmap-title">What&#39;s next</h2>
-        <p class="section-lede">Everything above works today. These come next.</p>
+        <p class="eyebrow"><span>05</span> roadmap</p>
+        <div class="split-head">
+          <h2 id="roadmap-title">What&#39;s next</h2>
+          <p>Everything above works today. These come next.</p>
+        </div>
         <ul class="roadmap">
           <li><strong>Preview deploys</strong><span>A Worker for each pull request, to try a config before it merges.</span><span class="tag tag-next">Next</span></li>
           <li><strong>Native clients</strong><span>Swift and Kotlin code generated straight from your config.</span><span class="tag">Planned</span></li>
@@ -194,6 +201,17 @@
           <li><strong>More runtimes</strong><span>A Node adapter and a container, then Deno, Vercel, Netlify and Lambda.</span><span class="tag">Planned</span></li>
           <li><strong>Richer shaping</strong><span>Text, maths and comparisons in respond, and TypeScript for steps that outgrow config.</span><span class="tag">Exploring</span></li>
         </ul>
+      </div>
+    </section>
+    <section class="closing" aria-labelledby="closing-title">
+      <div class="container">
+        <svg class="mark mark-large" viewBox="0 0 234 203" aria-hidden="true"><rect width="234" height="56" rx="9" fill="currentColor"/><rect y="81" width="153" height="41" rx="9" fill="currentColor"/><rect x="171" y="81" width="63" height="41" rx="9" fill="var(--signal)"/><rect y="148" width="234" height="55" rx="9" fill="currentColor"/></svg>
+        <h2 id="closing-title">Ship the screen, not the plumbing.</h2>
+        <p>One YAML file, one Worker, and one call from your app.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#deploy">Start with the three steps</a>
+          <a class="button button-soft" href="https://github.com/nodediggity/stackpose/blob/main/packages/cloudflare/README.md">Read the docs</a>
+        </div>
       </div>
     </section>
   </main>
@@ -215,12 +233,13 @@
   </script>
   <footer class="site-footer">
     <div class="container">
-      <div class="footer-start"><svg class="mark" viewBox="0 0 234 203" aria-hidden="true"><rect width="234" height="56" rx="9" fill="currentColor"/><rect y="81" width="153" height="41" rx="9" fill="currentColor"/><rect x="171" y="81" width="63" height="41" rx="9" fill="#2979ff"/><rect y="148" width="234" height="55" rx="9" fill="currentColor"/></svg><span>Open source under the MIT licence. This site sets no cookies and loads nothing from elsewhere.</span></div>
-      <div class="footer-links">
+      <span class="footer-brand"><svg class="mark" viewBox="0 0 234 203" aria-hidden="true"><rect width="234" height="56" rx="9" fill="currentColor"/><rect y="81" width="153" height="41" rx="9" fill="currentColor"/><rect x="171" y="81" width="63" height="41" rx="9" fill="var(--signal)"/><rect y="148" width="234" height="55" rx="9" fill="currentColor"/></svg>stackpose</span>
+      <span class="footer-note">Open source under the MIT licence. This site sets no cookies and loads nothing from elsewhere.</span>
+      <nav class="footer-links" aria-label="Project">
         <a href="https://github.com/nodediggity/stackpose">Source</a>
         <a href="https://github.com/nodediggity/stackpose/issues">Issues</a>
         <a href="https://github.com/nodediggity/stackpose/blob/main/LICENSE">Licence</a>
-      </div>
+      </nav>
     </div>
   </footer>
 </body>
