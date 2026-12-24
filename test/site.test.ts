@@ -341,3 +341,16 @@ test('both pages follow the system light or dark setting', () => {
     assert.match(html, /<meta name="color-scheme" content="light dark">/, page);
   }
 });
+
+test('neither page calls stackpose a preview, a beta or unpublished: 1.0.0 is a release', () => {
+  for (const page of pages) {
+    assert.doesNotMatch(text(read(page)), /early preview|\bbeta\b|not (yet )?published|coming soon/i, page);
+  }
+});
+
+test('every class the stylesheet styles is used on a page', () => {
+  const css = read('assets/site.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const styled = new Set([...css.matchAll(/\.([a-z][\w-]*)/gi)].map((match) => match[1]!).filter((name) => !/^\d/.test(name)));
+  const used = new Set(pages.flatMap((page) => attributes(read(page), 'class').flatMap((value) => value.split(/\s+/))));
+  assert.deepEqual([...styled].filter((name) => !used.has(name)), []);
+});
