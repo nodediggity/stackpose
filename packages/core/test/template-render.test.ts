@@ -79,3 +79,22 @@ test('request header names are read ignoring case', () => {
   assert.equal(text('${request.headers.Authorization}'), 'Bearer abc');
   assert.equal(text('${request.headers.AUTHORIZATION}'), 'Bearer abc');
 });
+
+test('a plain number after a dot reads a list item, and still reads a map key of the same name', () => {
+  assert.equal(text('${user.ids.0}'), '1');
+  assert.equal(text('${user.ids.2}'), '3');
+  assert.deepEqual(json({ tag: '${request.body.tags.1}' }), { tag: 'b' });
+  const digits = { stats: { '2024': 12, '0': 'zero', '01': 'padded' }, list: ['a', 'b'] };
+  const read = (template: string) => {
+    const result = renderText(template, digits);
+    assert.ok(result.ok, result.ok ? '' : result.error);
+    return result.value;
+  };
+  assert.equal(read('${stats.2024}'), '12');
+  assert.equal(read('${stats.0}'), 'zero');
+  assert.equal(read('${stats.01}'), 'padded');
+  assert.equal(read('${list.01}'), undefined, 'only a plain number reads an item');
+  assert.equal(read('${list.-1}'), undefined);
+  assert.equal(read('${list.2}'), undefined);
+  assert.equal(read('${stats[0]}'), undefined, '[n] still reads only a list');
+});
