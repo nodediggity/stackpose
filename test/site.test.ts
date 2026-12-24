@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
+import { createHandler, dependencies, validateConfig } from '@stackpose/core';
+import { parse } from 'yaml';
+import { run } from '../packages/cli/test/helpers.ts';
 
 const site = join(import.meta.dirname, '..', 'site');
 const pages = ['index.html', '404.html'];
@@ -18,6 +21,24 @@ function text(html: string): string {
     .replace(/<(script|style)[\s\S]*?<\/\1>/g, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&[a-z]+;|&#\d+;/g, ' ');
+}
+
+/** A page's text with its tags taken out and its entities read, as a browser shows it. */
+function shown(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+/** The code in the `<pre>` marked `data-example="name"`, as the page shows it. */
+function example(name: string): string {
+  const pre = read('index.html').match(new RegExp(`<pre[^>]*data-example="${name}"[^>]*>([\\s\\S]*?)</pre>`));
+  assert.ok(pre, `no example "${name}"`);
+  return shown(pre[1]!);
 }
 
 function meta(html: string, key: string): string | undefined {
@@ -103,4 +124,62 @@ test('the footer names the MIT licence and says the site keeps nothing', () => {
   const footer = read('index.html').match(/<footer[\s\S]*<\/footer>/)?.[0] ?? '';
   assert.match(text(footer), /MIT/);
   assert.match(text(footer), /no cookies/i);
+});
+
+test('the hero says what stackpose is, and how to start', () => {
+  const html = read('index.html');
+  assert.equal(shown(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? '').trim(), 'One call from your app. The rest happens at the edge.');
+  assert.match(text(html), /stackpose is an open-source backend-for-frontend you configure in YAML\./);
+  assert.match(html, /<a class="button button-primary" href="#deploy">Get started<\/a>/);
+});
+
+test('the command shown runs the real CLI package, and its init makes a project', async () => {
+  const command = example('command').trim();
+  const cli = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'packages', 'cli', 'package.json'), 'utf8')) as { name: string };
+  assert.equal(command, `npx ${cli.name} init my-app`);
+  const made = await run(command.split(' ').slice(2));
+  assert.equal(made.code, 0, made.stderr);
+  assert.ok(existsSync(join(made.dir, 'my-app', 'stackpose.yaml')));
+});
+
+const answers: Record<string, unknown> = {
+  'https://jsonplaceholder.typicode.com/users/1': {
+    id: 1,
+    name: 'Leanne Graham',
+    username: 'Bret',
+    email: 'Sincere@april.biz',
+    phone: '1-770-736-8031 x56442',
+    website: 'hildegard.org',
+  },
+  'https://jsonplaceholder.typicode.com/posts?userId=1&_limit=2': [
+    { userId: 1, id: 1, title: 'sunt aut facere repellat provident occaecati excepturi optio reprehenderit', body: 'quia et suscipit' },
+    { userId: 1, id: 2, title: 'qui est esse', body: 'est rerum tempore vitae' },
+  ],
+  'https://jsonplaceholder.typicode.com/albums?userId=1&_limit=2': [
+    { userId: 1, id: 1, title: 'quidem molestiae enim' },
+    { userId: 1, id: 2, title: 'sunt qui excepturi placeat culpa' },
+  ],
+};
+
+test("the page's config is valid, and returns exactly the response shown beside it", async () => {
+  const result = validateConfig(parse(example('config')));
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.problems));
+  const fetch = async (input: RequestInfo | URL) => {
+    const url = new Request(input).url;
+    assert.ok(url in answers, `the config called ${url}`);
+    return Response.json(answers[url]);
+  };
+  const handle = createHandler(result.config, { fetch });
+  const response = await handle(new Request('https://api.example.com/users/1/overview'), { env: {} });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), JSON.parse(example('response')));
+  const card = read('index.html').match(/data-example="request">([^<]*)</)?.[1];
+  assert.equal(card, 'GET /users/1/overview');
+});
+
+test('the config section says truly which steps run together and which waits', () => {
+  const result = validateConfig(parse(example('config')));
+  assert.ok(result.ok);
+  assert.deepEqual(dependencies(result.config.routes[0]! as Parameters<typeof dependencies>[0]), { user: [], posts: [], albums: ['user'] });
+  assert.match(text(read('index.html')), /In it,\s+user\s+and\s+posts\s+run at the same time, and\s+albums\s+follows once\s+user\s+arrives\./);
 });
