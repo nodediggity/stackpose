@@ -129,7 +129,7 @@ test('the footer names the MIT licence and says the site keeps nothing', () => {
 test('the hero says what stackpose is, and how to start', () => {
   const html = read('index.html');
   assert.equal(shown(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? '').trim(), 'One call from your app. The rest happens at the edge.');
-  assert.match(text(html), /stackpose is an open-source backend-for-frontend you configure in YAML\./);
+  assert.match(text(html), /A screen often needs three or four API calls, and uses a few fields from each\. stackpose is an open-source backend-for-frontend you configure in YAML\./);
   assert.match(html, /<a class="button button-primary" href="#deploy">Get started<\/a>/);
 });
 
@@ -195,6 +195,51 @@ function part(id: string): string {
 
 const template = (file: string) => readFileSync(join(import.meta.dirname, '..', 'packages', 'cli', 'templates', 'basic', file), 'utf8');
 
+const docs = 'https://github.com/nodediggity/stackpose/blob/main/docs/';
+
+test('the header links to the docs', () => {
+  const nav = read('index.html').match(/<nav class="nav"[\s\S]*?<\/nav>/)?.[0] ?? '';
+  assert.match(nav, new RegExp(`<a href="${docs}README\\.md">Docs</a>`));
+});
+
+test('each feature card ends with a link to the docs page that explains it', () => {
+  const cards = [...part('features').matchAll(/<dt>([\s\S]*?)<\/dt><dd>([\s\S]*?)<\/dd>/g)];
+  const pages = cards.map(([, title, card]) =>
+    [...card!.matchAll(/<a class="more" aria-label="([^"]+)" href="([^"]+)">Read more<\/a>$/g)].map((match) => {
+      assert.equal(match[1], `Read more: ${title}`, 'each link is named for its card, for screen readers');
+      return match[2]!.replace(docs, '');
+    }),
+  );
+  assert.deepEqual(pages, [
+    ['configuration.md#reading-values-with-'],
+    ['failures.md'],
+    ['responses.md'],
+    ['upstream-auth.md'],
+    ['command-line.md#validate'],
+    ['observability.md'],
+    ['caching.md'],
+    ['openapi.md'],
+    ['app-versions.md'],
+  ]);
+});
+
+test('the deploy section says installs block scripts and packages carry provenance, as they do', async () => {
+  const deploy = shown(part('deploy')).replace(/\s+/g, ' ');
+  assert.match(deploy, /an \.npmrc that blocks dependencies' install scripts/);
+  const made = await run(['init', 'my-app']);
+  assert.match(readFileSync(join(made.dir, 'my-app', '.npmrc'), 'utf8'), /^ignore-scripts=true$/m);
+  assert.match(deploy, /published from GitHub Actions with npm provenance/);
+  for (const folder of ['core', 'cloudflare', 'cli']) {
+    const pkg = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'packages', folder, 'package.json'), 'utf8')) as { publishConfig?: { provenance?: boolean } };
+    assert.equal(pkg.publishConfig?.provenance, true, folder);
+  }
+});
+
+test('the roadmap says what native clients add over the OpenAPI document that ships today', () => {
+  const row = [...part('roadmap').matchAll(/<li>[\s\S]*?<\/li>/g)].map((match) => match[0]).find((each) => each.includes('<strong>Native clients</strong>')) ?? '';
+  assert.match(text(row), /without running an OpenAPI generator/);
+});
+
 test('nine features: the six from the preview, made true for 1.0.0, and three it added', () => {
   const titles = [...part('features').matchAll(/<dt>([\s\S]*?)<\/dt>/g)].map((match) => shown(match[1]!).trim());
   assert.deepEqual(titles, [
@@ -219,7 +264,7 @@ test('the deploy steps name what init really makes, and the secrets its workflow
   for (const file of ['stackpose.yaml', 'wrangler.toml', 'src/worker.ts', '.github/workflows/deploy.yml']) {
     assert.ok(existsSync(join(made.dir, 'my-app', file)), file);
   }
-  assert.match(deploy, /stackpose\.yaml, a Worker entry, wrangler\.toml and a GitHub Actions workflow/);
+  assert.match(deploy, /stackpose\.yaml, a Worker entry, wrangler\.toml, a GitHub Actions workflow/);
   for (const secret of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID']) {
     assert.match(deploy, new RegExp(secret));
     assert.match(template('_github/workflows/deploy.yml'), new RegExp(`secrets\\.${secret}`));

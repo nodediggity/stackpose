@@ -159,11 +159,14 @@ h1 .accent { display: block; color: var(--signal-text); }
 .features { margin: 40px 0 0; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 720px) { .features { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1024px) { .features { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.features > div { background: var(--panel); border-radius: var(--radius); padding: 26px; }
+.features > div { background: var(--panel); border-radius: var(--radius); padding: 26px; display: flex; flex-direction: column; }
 .icon { display: inline-grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: var(--signal-tint); color: var(--signal-text); }
 .icon svg { width: 22px; height: 22px; }
 .features dt { margin-top: 18px; font: 650 17px/1.3 var(--display); letter-spacing: -0.015em; }
-.features dd { margin: 8px 0 0; font-size: 14.5px; color: var(--ink-2); }
+.features dd { margin: 8px 0 0; font-size: 14.5px; color: var(--ink-2); flex: 1; display: flex; flex-direction: column; }
+.features .more { margin-top: auto; padding-top: 12px; font-weight: 600; color: var(--signal-text); text-decoration: none; }
+.features .more:hover { text-decoration: underline; }
+.band-note { margin: 36px 0 0; font-size: 14.5px; color: var(--band-muted); }
 
 /* Deploy */
 .band-dark { background: var(--band); color: var(--band-ink); border-radius: 28px; padding: 56px; }
