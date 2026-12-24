@@ -119,7 +119,7 @@ test('the committed JSON Schema is the generated one', () => {
 test('the JSON Schema is a draft-07 schema for stackpose.yaml', () => {
   const schema = jsonSchema();
   assert.equal(schema.$schema, 'http://json-schema.org/draft-07/schema#');
-  assert.equal(schema.$id, 'https://stackpose.dev/schema/stackpose.schema.json');
+  assert.equal(schema.$id, 'https://stackpose.com/schema/stackpose.schema.json');
 });
 
 test('the JSON Schema accepts every config stackpose accepts', () => {

@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://stackpose.dev/schema/stackpose.schema.json",
+  "$id": "https://stackpose.com/schema/stackpose.schema.json",
   "title": "stackpose config",
   "type": "object",
   "properties": {

@@ -121,7 +121,7 @@ jobs:
           echo "build-and-test: $BUILDS, starter: $STARTER, action: $ACTION"
           [ "$BUILDS" = success ] && [ "$STARTER" = success ] && [ "$ACTION" = success ]
 
-  # Publishes site/ to stackpose.dev from main, pushed or run by hand, once every
+  # Publishes site/ to stackpose.com from main, pushed or run by hand, once every
   # check passed. Pages on a private repository needs a paid plan, so this waits
   # until the repository is public.
   pages:
