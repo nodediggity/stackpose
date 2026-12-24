@@ -18,6 +18,7 @@ type Manifest = {
   readonly bugs?: unknown;
   readonly publishConfig?: unknown;
   readonly dependencies?: Readonly<Record<string, string>>;
+  readonly scripts?: Readonly<Record<string, string>>;
 };
 
 const manifest = (folder: string): Manifest =>
@@ -52,6 +53,24 @@ test('the CLI is published as stackpose, the name npx stackpose looks up, and th
 
 test('the release is 1.0.0', () => {
   assert.equal(manifest('core').version, '1.0.0');
+});
+
+// npm runs these on its own when a package is installed, so they're how a bad package runs its code.
+const installScripts = ['preinstall', 'install', 'postinstall', 'prepare'];
+
+for (const folder of folders) {
+  test(`${folder} runs nothing when it's installed`, () => {
+    const scripts = Object.keys(manifest(folder).scripts ?? {});
+    assert.deepEqual(scripts.filter((name) => installScripts.includes(name)), []);
+  });
+}
+
+test('nothing the repository installs has an install script', () => {
+  const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')) as {
+    packages: Record<string, { hasInstallScript?: boolean }>;
+  };
+  const withScripts = Object.entries(lock.packages).filter(([, entry]) => entry.hasInstallScript).map(([path]) => path);
+  assert.deepEqual(withScripts, []);
 });
 
 for (const folder of folders) {
