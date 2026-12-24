@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: nodediggity/stackpose/action@v1.1.0
+      - uses: nodediggity/stackpose/action@v1.1.1
 ```
 
 `stackpose init` writes this workflow for you, with the Action at the version of the CLI that made the project, and a `deploy` job that deploys from `main` with Cloudflare's own Action.
@@ -52,4 +52,4 @@ In `working-directory`: it sets up Node with npm's cache, then runs `npm ci --ig
 - Give the job `permissions: contents: read`; the Action needs nothing more.
 - Run it on `pull_request`, never `pull_request_target`: the second runs a fork's code with the base repository's secrets.
 - Its inputs reach the shell only through environment variables, so an input can't run a command.
-- Pin it to a release, as `@v1.1.0`, so a project only changes when you change it.
+- Pin it to a release, as `@v1.1.1`, so a project only changes when you change it.

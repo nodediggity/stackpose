@@ -31,7 +31,7 @@ If the user API answers with a hundred fields, the app gets five.
 |---|---|
 | `$user` | The `user` step's whole answer. |
 | `$user.address.city` | A field inside it. |
-| `$user.tags[0]` | The first item of a list. Items are counted from 0, in square brackets. |
+| `$user.tags[0]` | The first item of a list. Items are counted from 0, in square brackets. A plain number after a dot, as in `tags.0`, reads an item too, and also reads a map key named `0`. |
 | `$request.params.id`, `$request.query.page` | A value from the app's request. |
 | `kind: person` | Text that doesn't start with `$` is sent as written. Numbers, `true`, `false` and `null` are too. |
 | `$$5 off` | A string that starts with `$`: `$$` writes one `$`, so this sends `"$5 off"`. It works in keys too. |

@@ -121,7 +121,7 @@ A step's `path`, `query`, `headers` and `body` can read values with `${...}`:
 | `${request.query.page}` | A query parameter the app sent. If it sent the parameter twice, the first one. |
 | `${request.headers.authorization}` | One of the app's headers, if `forwardHeaders` lists it. |
 | `${request.body.title}` | A field of the app's JSON body, on a route that isn't `GET` or `HEAD`. |
-| `${user.id}`, `${feed.items[0].id}` | A field of another step's answer. The step waits for `user` to finish. |
+| `${user.id}`, `${feed.items[0].id}` | A field of another step's answer. The step waits for `user` to finish. A list item is `[0]`. A plain number after a dot, as in `tags.0`, reads an item too, and reads a map key of that name, such as `2024`. |
 | `${env.API_KEY}` | A Worker variable or secret. In headers only, so secrets never end up in a URL. |
 
 **Steps run as soon as they can.** A step that reads another step's answer waits for it, and steps that don't read each other run in parallel. In the config at the top of this page, `orders` reads `${user.id}`, so it starts once `user` has finished. A step that reads itself, directly or through other steps, is an error.
