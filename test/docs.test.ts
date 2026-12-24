@@ -95,6 +95,12 @@ test('every stackpose command the docs show is a real one', () => {
   assert.deepEqual([...shown].sort(), [...commands].sort(), 'the docs show every command');
 });
 
+test('no reference in the docs reads a list item with .0, which reads nothing: items are [0]', () => {
+  for (const file of markdown) {
+    for (const [reference] of read(file).matchAll(/\$\{?[A-Za-z_][\w.[\]]*\.\d+\b/g)) assert.fail(`${file}: ${reference}`);
+  }
+});
+
 test('every page in docs/ is listed in the README or in CONTRIBUTING', () => {
   const pages = existsSync(join(root, 'docs'))
     ? readdirSync(join(root, 'docs'), { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.md')).map((file) => `docs/${file}`)
