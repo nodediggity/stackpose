@@ -34,10 +34,83 @@
     </div>
   </header>
   <main id="main">
-    <section id="config" aria-labelledby="config-title">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="container hero-grid">
+        <div>
+          <h1 id="hero-title">One call from your app. The rest happens at the edge.</h1>
+          <p class="hero-lede">stackpose is an open-source backend-for-frontend you configure in YAML. It calls your APIs in parallel, joins the results and returns only the fields a screen needs.</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#deploy">Get started</a>
+            <a class="button button-outline" href="https://github.com/nodediggity/stackpose">View on GitHub</a>
+          </div>
+          <div class="command">
+            <pre data-example="command"><code>npx @stackpose/cli init my-app</code></pre>
+          </div>
+        </div>
+        <figure class="card hero-visual">
+          <div class="card-header"><code>GET /users/1/overview</code><span>3 upstream calls</span></div>
+          <div class="payloads" aria-hidden="true">
+              <div class="payload-row"><span class="row-label">user</span><span class="blocks"><span class="keep" style="flex-grow: 1"></span><span class="keep" style="flex-grow: 3"></span><span class="drop" style="flex-grow: 3"></span><span class="drop" style="flex-grow: 4"></span><span class="drop" style="flex-grow: 5"></span><span class="drop" style="flex-grow: 3"></span><span class="drop" style="flex-grow: 3"></span><span class="drop" style="flex-grow: 4"></span></span></div>
+              <div class="payload-row"><span class="row-label">posts</span><span class="blocks"><span class="drop" style="flex-grow: 2"></span><span class="keep" style="flex-grow: 1"></span><span class="keep" style="flex-grow: 5"></span><span class="drop" style="flex-grow: 9"></span></span></div>
+              <div class="payload-row"><span class="row-label">albums</span><span class="blocks"><span class="drop" style="flex-grow: 2"></span><span class="drop" style="flex-grow: 1"></span><span class="keep" style="flex-grow: 5"></span><span class="drop" style="flex-grow: 6"></span></span></div>
+            <div class="payload-row sent-row"><span class="row-label">sent</span><span class="sent-blocks"><span class="sent-group" style="flex-grow: 4"><span class="sent" style="flex-grow: 1; --i: 0"></span><span class="sent" style="flex-grow: 3; --i: 1"></span></span><span class="sent-group" style="flex-grow: 6"><span class="sent" style="flex-grow: 1; --i: 2"></span><span class="sent" style="flex-grow: 5; --i: 3"></span></span><span class="sent-group" style="flex-grow: 5"><span class="sent" style="flex-grow: 5; --i: 4"></span></span></span></div>
+          </div>
+          <figcaption>Each row is an upstream response. Grey blocks are fields your screen never uses; blue blocks are the ones that make it into the single response your app receives.</figcaption>
+        </figure>
+      </div>
+    </section>
+    <section id="config" class="band-light" aria-labelledby="config-title">
       <div class="container">
         <p class="eyebrow">Config</p>
         <h2 id="config-title">Describe the screen, not the plumbing</h2>
+        <p class="section-lede">A route lists the calls a screen needs and the shape it wants back. This config returns the example response. In it, <code>user</code> and <code>posts</code> run at the same time, and <code>albums</code> follows once <code>user</code> arrives.</p>
+        <div class="example-grid">
+          <div class="card card-dark">
+            <div class="card-header"><code>stackpose.yaml</code></div>
+            <pre class="code" tabindex="0" aria-label="Example stackpose.yaml" data-example="config"><code><span class="k">version</span>: 1
+<span class="k">upstreams</span>:
+  <span class="k">api</span>:
+    <span class="k">baseUrl</span>: <span class="s">https://jsonplaceholder.typicode.com</span>
+<span class="k">routes</span>:
+  - <span class="k">path</span>: /users/:id/overview
+    <span class="k">steps</span>:
+      <span class="k">user</span>:
+        <span class="k">upstream</span>: api
+        <span class="k">path</span>: <span class="s">&quot;/users/<span class="r">${request.params.id}</span>&quot;</span>
+      <span class="k">posts</span>:
+        <span class="k">upstream</span>: api
+        <span class="k">path</span>: /posts
+        <span class="k">query</span>: { <span class="k">userId</span>: <span class="s">&quot;<span class="r">${request.params.id}</span>&quot;</span>, <span class="k">_limit</span>: 2 }
+        <span class="k">onError</span>: omit  <span class="c"># drop the field if it fails</span>
+      <span class="k">albums</span>:
+        <span class="k">upstream</span>: api
+        <span class="k">path</span>: /albums
+        <span class="c"># uses user.id, so this runs after user</span>
+        <span class="k">query</span>: { <span class="k">userId</span>: <span class="s">&quot;<span class="r">${user.id}</span>&quot;</span>, <span class="k">_limit</span>: 2 }
+    <span class="k">respond</span>:
+      <span class="k">user</span>: { <span class="k">id</span>: <span class="r">$user.id</span>, <span class="k">name</span>: <span class="r">$user.name</span> }
+      <span class="k">latestPosts</span>:
+        <span class="k">$map</span>: <span class="r">$posts</span>
+        <span class="k">to</span>: { <span class="k">id</span>: <span class="r">$.id</span>, <span class="k">title</span>: <span class="r">$.title</span> }
+      <span class="k">albums</span>:
+        <span class="k">$map</span>: <span class="r">$albums</span>
+        <span class="k">to</span>: { <span class="k">title</span>: <span class="r">$.title</span> }</code></pre>
+          </div>
+          <div class="card">
+            <div class="card-header"><code data-example="request">GET /users/1/overview</code><span class="status">200</span></div>
+            <pre class="code code-wrap" tabindex="0" aria-label="Example response" data-example="response"><code>{
+  <span class="k">&quot;user&quot;</span>: { <span class="k">&quot;id&quot;</span>: <span class="s">1</span>, <span class="k">&quot;name&quot;</span>: <span class="s">&quot;Leanne Graham&quot;</span> },
+  <span class="k">&quot;latestPosts&quot;</span>: [
+    { <span class="k">&quot;id&quot;</span>: <span class="s">1</span>, <span class="k">&quot;title&quot;</span>: <span class="s">&quot;sunt aut facere repellat provident occaecati excepturi optio reprehenderit&quot;</span> },
+    { <span class="k">&quot;id&quot;</span>: <span class="s">2</span>, <span class="k">&quot;title&quot;</span>: <span class="s">&quot;qui est esse&quot;</span> }
+  ],
+  <span class="k">&quot;albums&quot;</span>: [
+    { <span class="k">&quot;title&quot;</span>: <span class="s">&quot;quidem molestiae enim&quot;</span> },
+    { <span class="k">&quot;title&quot;</span>: <span class="s">&quot;sunt qui excepturi placeat culpa&quot;</span> }
+  ]
+}</code></pre>
+          </div>
+        </div>
       </div>
     </section>
     <section id="deploy" aria-labelledby="deploy-title">
