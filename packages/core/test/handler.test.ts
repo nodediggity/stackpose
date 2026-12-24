@@ -71,3 +71,12 @@ test('a route parameter cannot rewrite the upstream path', async () => {
   upstream.calls[0]?.answer(200, {});
   assert.equal((await responding).status, 200);
 });
+
+test("a route that reads $user.tags.0 answers with the user's first tag", async () => {
+  const upstream = fakeUpstream();
+  const handle = createHandler(config([{ path: '/me', steps: { user: { upstream: 'api', path: '/me' } }, respond: { tag: '$user.tags.0' } }]), { fetch: upstream.fetch });
+  const responding = handle(new Request('https://bff.example.com/me'), { env });
+  await settle();
+  upstream.call('/me').answer(200, { tags: ['admin', 'beta'] });
+  assert.deepEqual(await (await responding).json(), { tag: 'admin' });
+});

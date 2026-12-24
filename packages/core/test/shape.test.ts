@@ -102,3 +102,9 @@ test('a nested $map sees its own item', () => {
 test("$map over something that isn't a list leaves the field out", () => {
   assert.deepEqual(shapedFeed({ a: { $map: '$feed.count', to: '$' }, b: { $map: '$feed', to: '$' }, c: { $map: '$ghost.items', to: '$' }, d: 1 }), { d: 1 });
 });
+
+test('$user.tags.0 reads the first tag, in a respond, a $map item and a $filter where', () => {
+  assert.deepEqual(shaped({ first: '$user.tags.0', second: '$user.tags.1', none: '$user.tags.2' }), { first: 'x', second: 'y' });
+  assert.deepEqual(shape({ firsts: { $map: '$rows', to: '$.tags.0' } } as never, { rows: [{ tags: ['a'] }, { tags: [] }] }), { ok: true, value: { firsts: ['a', null] } });
+  assert.deepEqual(shape({ hits: { $filter: '$rows', where: { 'tags.0': 'b' } } } as never, { rows: [{ tags: ['a'] }, { tags: ['b', 'c'] }] }), { ok: true, value: { hits: [{ tags: ['b', 'c'] }] } });
+});

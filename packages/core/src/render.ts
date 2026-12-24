@@ -135,10 +135,17 @@ export function resolve(reference: Reference, values: Values): unknown {
   return readPath(Object.hasOwn(values, reference.root) ? values[reference.root] : undefined, path);
 }
 
-/** Follows a path through own map keys and list indexes; anything else gives undefined. */
+/** A name written as a plain number, such as `0` or `12` but not `01` or `-1`. */
+const plainNumber = /^(?:0|[1-9]\d*)$/;
+
+/**
+ * Follows a path through own map keys and list indexes; anything else gives undefined. `[n]` reads
+ * only a list. A name that's a plain number, as in `tags.0`, reads a map's key or a list's item.
+ */
 export function readPath(start: unknown, path: readonly (string | number)[]): unknown {
   let value = start;
-  for (const segment of path) {
+  for (const written of path) {
+    const segment = Array.isArray(value) && typeof written === 'string' && plainNumber.test(written) ? Number(written) : written;
     if (typeof segment === 'number' ? !Array.isArray(value) : typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
     if (!Object.hasOwn(value as object, segment)) return undefined;
     value = (value as Record<string | number, unknown>)[segment];
