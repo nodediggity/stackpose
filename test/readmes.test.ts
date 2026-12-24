@@ -52,8 +52,8 @@ test("the engine's README imports only what the engine exports", () => {
   for (const id of imported) assert.ok(id in core || /^[A-Z]/.test(id), id);
 });
 
-test("the guide explains blocked install scripts, with the one-package command the starter's .npmrc gives", () => {
-  const guide = read('packages/cloudflare/README.md');
+test("the deploying page explains blocked install scripts, with the one-package command the starter's .npmrc gives", () => {
+  const guide = read('docs/deploying.md');
   const section = guide.split(/^## /m).find((part) => part.startsWith('Install scripts\n'));
   assert.ok(section, 'no "Install scripts" section');
   const npmrc = read('packages/cli/templates/basic/_npmrc');

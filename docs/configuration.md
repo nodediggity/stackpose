@@ -37,8 +37,8 @@ The starter that `stackpose init` makes begins with a line telling your editor w
 | `upstreams` | The APIs that steps call, by name. |
 | `routes` | The paths your app calls. |
 | `forwardHeaders` | The app's request headers that steps may read. See [Reading the app's headers](#reading-the-apps-headers). |
-| `versionHeader`, `missingVersion`, `defaultVersion` | How the app says which version it is. See [App versions](../packages/cloudflare/README.md#app-versions). |
-| `openapi` | The title, version and servers for `stackpose build --openapi`. |
+| `versionHeader`, `missingVersion`, `defaultVersion` | How the app says which version it is. See [App versions](app-versions.md). |
+| `openapi` | The title, version and servers for `stackpose build --openapi`. See [OpenAPI](openapi.md). |
 
 Any other key is an error, and `validate` suggests the one you probably meant.
 
@@ -58,7 +58,7 @@ upstreams:
 - **`baseUrl`** is `http` or `https`, with no query. A step's path goes after it, so `/users/1` on the upstream above calls `https://api.example.com/v2/users/1`.
 - **`timeout`** is how long each attempt may take, unless a step sets its own. It's 5 seconds unless set.
 - **`headers`** are sent on every call to this upstream. A value can read the app's forwarded headers or a secret, but not a route's parameters, because these headers apply to every route.
-- **`auth`** says how stackpose signs in to the upstream: by passing on the app's own token, or with a key, a bearer token or OAuth2 client credentials. See [Secrets and bindings](../packages/cloudflare/README.md#secrets-and-bindings).
+- **`auth`** says how stackpose signs in to the upstream: by passing on the app's own token, or with a key, a bearer token or OAuth2 client credentials. See [Signing in to upstreams](upstream-auth.md).
 
 Durations are written like `800ms`, `2s`, `1.5s`, `1m`, `1h` or `1d`, or as a number of milliseconds.
 
@@ -73,9 +73,9 @@ A route has a `path`, the steps it makes, and what it responds with:
 | `steps` | The upstream calls, by name. |
 | `respond` | The response. See [Responses](responses.md). |
 | `timeout` | How long the whole request may take, 10 seconds unless set. See [Failures and timeouts](failures.md). |
-| `cache` | Keeps a `GET` route's answer for a while. See [Caching](../packages/cloudflare/README.md#caching). |
-| `versions` | Different steps and responses for different app versions, in place of `steps` and `respond`. |
-| `example` | An answer this route gives, for the OpenAPI document. |
+| `cache` | Keeps a `GET` route's answer for a while. See [Caching](caching.md). |
+| `versions` | Different steps and responses for different app versions, in place of `steps` and `respond`. See [App versions](app-versions.md). |
+| `example` | An answer this route gives, for the OpenAPI document. See [OpenAPI](openapi.md). |
 
 When two routes could match the same request, `validate` says so. A path with a fixed segment, such as `/users/me`, wins over one with a parameter there, such as `/users/:id`, so both can exist.
 
@@ -96,6 +96,20 @@ A step is one call to an upstream. Its name, which you use to read its answer, i
 | `timeout`, `retry` | How long each attempt may take, and how many times to try again. |
 
 A route can have at most one step that writes, meaning one with a method other than `GET` or `HEAD`. That step is never retried, and its failure always fails the route, so a write is never silently lost or sent twice.
+
+## Answers that aren't JSON
+
+Each step reads its upstream's answer as JSON, whatever the content type says, so an API that sends JSON as `text/plain` works. An answer that isn't JSON, such as an HTML sign-in page sent with 200, fails the step with `upstream_invalid_response`, and its `onError` decides what the app gets. A step that wants the body as it is says `parse: text`:
+
+```yaml
+steps:
+  terms:
+    upstream: cms
+    path: /terms.html
+    parse: text      # the body is a string, sent with accept: */*
+```
+
+A text step is read whole, as `$terms` or `${terms}`; `stackpose validate` refuses `$terms.title`, because text has no fields. An empty answer is `""` under `text`, and no value under `json`.
 
 ## Reading values with `${...}`
 
@@ -143,4 +157,4 @@ routes:
     respond: $products
 ```
 
-To pass the app's sign-in token on to an upstream, use `auth: { type: forward, header: authorization }` instead. It sends the header to that one upstream only.
+To pass the app's sign-in token on to an upstream, use `auth: { type: forward, header: authorization }` instead. It sends the header to that one upstream only. See [Signing in to upstreams](upstream-auth.md).

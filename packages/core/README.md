@@ -26,6 +26,6 @@ const response = await handle(request, { env: { REGION: 'eu' } });
 - `openApi`, which writes a config's routes as an OpenAPI 3.1 document.
 - The pieces the handler is made of, such as `runRoute`, `shape` and `routeTable`, with their types.
 
-The full guide to the config is [the adapter's README](https://github.com/nodediggity/stackpose/blob/main/packages/cloudflare/README.md).
+How to write a config is in [the docs](https://github.com/nodediggity/stackpose/blob/main/docs/README.md).
 
 Needs Node 22.18 or later, or any runtime with web-standard `fetch`. [MIT](https://github.com/nodediggity/stackpose/blob/main/LICENSE).

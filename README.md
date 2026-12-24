@@ -76,10 +76,13 @@ routes:
 - [Configuration](docs/configuration.md): upstreams, routes, steps, and reading values with `${...}`.
 - [Responses](docs/responses.md): shaping what the app gets back, with `$map` and the shaping functions.
 - [Failures and timeouts](docs/failures.md): `onError`, time limits, retries, and the errors the app gets.
-- [The guide](packages/cloudflare/README.md): secrets and upstream sign-in, app versions, caching, OpenAPI for typed clients, deploying, metrics and errors.
-- [The command line](packages/cli/README.md): `init`, `validate`, `build` and `dev`.
-- [The GitHub Action](action/README.md), which checks a project on every pull request.
-- [The engine](packages/core/README.md), for running stackpose somewhere other than Workers.
+- [Signing in to upstreams](docs/upstream-auth.md): forwarding the app's token, keys, OAuth2 client credentials and secrets.
+- [App versions](docs/app-versions.md), [caching](docs/caching.md) and [OpenAPI for typed clients](docs/openapi.md).
+- [The command line](docs/command-line.md): `init`, `validate`, `build` and `dev`.
+- [Deploying](docs/deploying.md), from your laptop or GitHub.
+- [Timing, metrics and logs](docs/observability.md).
+
+They're all listed in [docs/](docs/README.md), with the packages' own pages.
 
 ## Packages
 
