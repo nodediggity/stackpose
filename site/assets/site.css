@@ -205,7 +205,6 @@ h2.solo { margin-top: 18px; }
 .roadmap strong { font-weight: 650; }
 .roadmap span:not(.tag) { color: var(--ink-2); font-size: 15px; }
 .tag { justify-self: start; font: 500 11px/1 var(--mono); border-radius: 999px; padding: 6px 10px; background: var(--bg); color: var(--ink-2); }
-.tag-next { background: var(--signal); color: #fff; }
 @media (min-width: 720px) { .tag { justify-self: end; } }
 
 /* Closing */

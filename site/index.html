@@ -154,7 +154,7 @@
             </li>
             <li>
               <h3><span class="step-number" aria-hidden="true">3</span>Merge</h3>
-              <p>Pushes to main deploy the Worker to Cloudflare. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as repository secrets once.</p>
+              <p>Pushes to main deploy the Worker to Cloudflare. Each pull request gets a preview Worker of its own, deleted when it closes. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as repository secrets once.</p>
             </li>
           </ol>
           <p class="band-note">Every stackpose package is published from GitHub Actions with npm provenance, so you can check where it was built.</p>
@@ -195,7 +195,6 @@
           <p>Everything above works today. These come next.</p>
         </div>
         <ul class="roadmap">
-          <li><strong>Preview deploys</strong><span>A Worker for each pull request, to try a config before it merges.</span><span class="tag tag-next">Next</span></li>
           <li><strong>Native clients</strong><span>Swift and Kotlin clients from stackpose itself, ready to drop into an app, without running an OpenAPI generator.</span><span class="tag">Planned</span></li>
           <li><strong>Stale-while-revalidate</strong><span>Answer from the cache while a fresh answer loads, with KV as a store.</span><span class="tag">Planned</span></li>
           <li><strong>OpenTelemetry</strong><span>Send each step&#39;s timing to your tracing.</span><span class="tag">Planned</span></li>

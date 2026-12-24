@@ -28,7 +28,7 @@ Makes a project in `my-app`, or in the current folder if you leave the name out:
 | `wrangler.toml` | The Worker's name and settings, for Wrangler. |
 | `package.json` | The project's dependencies and scripts. |
 | `tsconfig.json` | TypeScript settings for the Worker. |
-| `.github/workflows/deploy.yml` | Checks pull requests and deploys `main`. See [Deploying](deploying.md#from-github). |
+| `.github/workflows/deploy.yml` | Checks pull requests, gives each one a preview Worker, and deploys `main`. See [Deploying](deploying.md#from-github). |
 | `.npmrc` | Stops dependencies' install scripts from running. See [Install scripts](deploying.md#install-scripts). |
 | `.gitignore` | Leaves out `node_modules` and the build. |
 

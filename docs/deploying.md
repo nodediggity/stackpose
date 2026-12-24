@@ -13,7 +13,19 @@ npm run deploy
 
 ## From GitHub
 
-The starter's `.github/workflows/deploy.yml` checks every pull request with the [stackpose GitHub Action](../action/README.md), which validates the config (each problem shows on its line), builds it, and bundles the Worker with `wrangler deploy --dry-run`. On `main` it deploys with Cloudflare's Action, which needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+The starter's `.github/workflows/deploy.yml` checks every pull request with the [stackpose GitHub Action](../action/README.md), which validates the config (each problem shows on its line), builds it, and bundles the Worker with `wrangler deploy --dry-run`. On `main` it deploys with Cloudflare's Action, which needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Each pull request also gets a [preview](#previews).
+
+## Previews
+
+Each pull request gets a Worker of its own to try, a [Workers Preview](https://developers.cloudflare.com/workers/previews/) named `pr-<number>`. Once `check` passes, the workflow deploys it, and the pull request shows a **View deployment** button with its address. Each new push updates it. When the pull request closes, merged or not, `wrangler preview delete` deletes it.
+
+- **Secrets:** a preview has none of production's secrets or variables. Give previews the ones your config reads with `${env.NAME}` once, in the Worker's preview settings on the Cloudflare dashboard, or with `npx wrangler preview secret put NAME`.
+- **Upstreams:** a preview calls the same upstreams as production, since each upstream's `baseUrl` is fixed in the config. A preview that writes changes real data.
+- **Forks:** a pull request from a fork gets no preview, because GitHub gives it none of the repository's secrets. The workflow says so in a notice. It never uses `pull_request_target`, which would run a stranger's code with your secrets.
+- **Who can open one:** a preview's address is public, like any `workers.dev` address. To ask visitors to sign in, put [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/applications/configure-apps/self-hosted-public-app/) in front of your Worker's previews.
+- **Limits:** Cloudflare keeps 100 previews per Worker on the free plan and 500 on paid ones, deleting the oldest beyond that.
+
+Workers Previews are in open beta at Cloudflare, so the details may change.
 
 ## Install scripts
 

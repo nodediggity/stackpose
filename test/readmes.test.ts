@@ -77,3 +77,10 @@ test('the releasing guide explains approving staged packages, in the order the w
   assert.deepEqual([...positions].sort((a, b) => a - b), positions, `the guide lists ${order.join(', ')} in that order`);
   assert.doesNotMatch(guide, /publishes `@stackpose\/core`/, 'the workflow no longer publishes');
 });
+
+test('the deploying page explains previews: what each pull request gets, their secrets and upstreams, forks, Access and cleanup', () => {
+  const section = read('docs/deploying.md').split(/^## /m).find((part) => part.startsWith('Previews\n'));
+  assert.ok(section, 'no "Previews" section');
+  for (const words of ['pr-<number>', 'View deployment', 'wrangler preview delete', 'production', 'secrets', 'fork', 'pull_request_target', 'Cloudflare Access', 'baseUrl']) assert.ok(section.includes(words), words);
+  assert.match(read('docs/command-line.md'), /`\.github\/workflows\/deploy\.yml` \| [^|]*previews? [^|]*\|/);
+});
