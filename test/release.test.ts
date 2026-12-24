@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
-import { publishOrder, releaseProblems } from '../scripts/release.ts';
+import { npmCanStage, publishOrder, releaseProblems } from '../scripts/release.ts';
 
 const root = join(import.meta.dirname, '..');
 
@@ -61,7 +61,7 @@ type Step = { name?: string; uses?: string; run?: string; with?: Record<string, 
 type Workflow = {
   on: Record<string, unknown>;
   permissions: Record<string, string>;
-  jobs: Record<string, { environment?: string; permissions?: Record<string, string>; env?: unknown; steps: Step[] }>;
+  jobs: Record<string, { environment?: string; needs?: string | string[]; permissions?: Record<string, string>; env?: unknown; steps: Step[] }>;
 };
 
 const workflow = () => parse(readFileSync(join(root, '.github', 'workflows', 'release.yml'), 'utf8')) as Workflow;
@@ -78,51 +78,80 @@ test('the release workflow runs for a version tag, never for a moved v1', () => 
   for (const tag of ['v1', 'v1.0', 'latest']) assert.ok(!tags.some((filter) => matches(filter, tag)), tag);
 });
 
-test('the release workflow runs only for a pushed tag, in the release environment the owner approves', () => {
+test('the release workflow runs only for a pushed tag: it stages in release, and makes the GitHub release in npm-approved, both approved by the owner', () => {
   const release = workflow();
   assert.deepEqual(Object.keys(release.on), ['push']);
   assert.deepEqual(Object.keys(release.on['push'] as object), ['tags']);
   assert.deepEqual(release.permissions, { contents: 'read' });
-  const jobs = Object.values(release.jobs);
-  assert.equal(jobs.length, 1);
-  assert.equal(jobs[0]!.environment, 'release');
-  assert.deepEqual(jobs[0]!.permissions, { contents: 'write', 'id-token': 'write' });
+  assert.deepEqual(Object.keys(release.jobs), ['stage', 'github-release']);
+  const { stage, 'github-release': github } = release.jobs;
+  assert.equal(stage!.environment, 'release');
+  assert.deepEqual(stage!.permissions, { contents: 'read', 'id-token': 'write' });
+  assert.equal(github!.environment, 'npm-approved');
+  assert.equal(github!.needs, 'stage');
+  assert.deepEqual(github!.permissions, { contents: 'write' });
 });
 
-test('the release workflow checks the tag, the versions, the notes and the tests before it publishes anything', () => {
-  const steps = Object.values(workflow().jobs)[0]!.steps;
+test('the release workflow checks the tag, the versions, the notes, npm and the tests before it stages anything', () => {
+  const steps = workflow().jobs['stage']!.steps;
   const at = (pattern: RegExp) => steps.findIndex((step) => pattern.test(step.run ?? ''));
-  const publish = at(/npm publish/);
-  assert.ok(publish > 0, 'no publish step');
-  for (const pattern of [/git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/, /node scripts\/release-check\.ts "\$GITHUB_REF_NAME"/, /^npm ci --ignore-scripts$/m, /^npm test$/m]) {
+  const stage = at(/npm stage publish/);
+  assert.ok(stage > 0, 'no stage step');
+  for (const pattern of [/git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/, /node scripts\/release-check\.ts "\$GITHUB_REF_NAME"/, /node scripts\/npm-check\.ts/, /^npm ci --ignore-scripts$/m, /^npm test$/m]) {
     const index = at(pattern);
-    assert.ok(index >= 0 && index < publish, String(pattern));
+    assert.ok(index >= 0 && index < stage, String(pattern));
   }
-  assert.ok(at(/gh release create "\$GITHUB_REF_NAME"/) > publish, 'the GitHub release comes after npm');
   // Each check is the step's whole command, so nothing can be put in front of it to skip it.
   const onMain = steps.find((step) => step.name === 'The tag is on main');
   assert.match(onMain?.run ?? '', /^git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main \|\| \{ echo "::error::[^"]*"; exit 1; \}\n?$/);
   const versions = steps.find((step) => /release-check/.test(step.run ?? ''));
   assert.match(versions?.run ?? '', /^node scripts\/release-check\.ts "\$GITHUB_REF_NAME"\n?$/);
-  for (const step of steps) assert.doesNotMatch(step.run ?? '', /\|\| true|continue-on-error/, step.name);
-  for (const step of steps) assert.equal((step as { 'continue-on-error'?: unknown })['continue-on-error'], undefined, step.name);
+  const npmCheck = steps.find((step) => /npm-check/.test(step.run ?? ''));
+  assert.match(npmCheck?.run ?? '', /^node scripts\/npm-check\.ts "\$\(npm --version\)"\n?$/);
+  for (const job of Object.values(workflow().jobs)) {
+    for (const step of job.steps) assert.doesNotMatch(step.run ?? '', /\|\| true|continue-on-error/, step.name);
+    for (const step of job.steps) assert.equal((step as { 'continue-on-error'?: unknown })['continue-on-error'], undefined, step.name);
+  }
 });
 
-test('the release workflow publishes each package in order, once, with no npm token: npm signs in as a trusted publisher', () => {
-  const job = Object.values(workflow().jobs)[0]!;
-  const publish = job.steps.find((step) => /npm publish/.test(step.run ?? ''))!;
-  assert.match(publish.run!, /for folder in packages\/core packages\/cloudflare packages\/cli; do/);
-  assert.match(publish.run!, /npm view "\$name@\$version" version/, 'a re-run skips what is already published');
-  assert.equal(publish.env, undefined);
-  assert.equal(job.env, undefined);
+test('the release workflow stages each package in order, once, and never publishes one: only the owner can, on npm', () => {
+  const job = workflow().jobs['stage']!;
+  const stage = job.steps.find((step) => /npm stage publish/.test(step.run ?? ''))!;
+  assert.match(stage.run!, /for folder in packages\/core packages\/cloudflare packages\/cli; do/);
+  assert.match(stage.run!, /npm view "\$name@\$version" version/, 'a re-run skips what is already published');
+  assert.match(stage.run!, /npm stage publish -w "\$folder" --provenance --access public/);
+  for (const each of Object.values(workflow().jobs)) {
+    for (const step of each.steps) assert.doesNotMatch((step.run ?? '').replaceAll('npm stage publish', ''), /npm publish/, step.name);
+  }
+});
+
+test('no step of the release workflow sees an npm token or any secret: npm signs in as a trusted publisher', () => {
+  for (const job of Object.values(workflow().jobs)) assert.equal(job.env, undefined);
   assert.doesNotMatch(JSON.stringify(workflow()), /secrets\.|NODE_AUTH_TOKEN|NPM_TOKEN/);
 });
 
+test('the GitHub release is made only once every package is installable from npm, with the notes from this tag', () => {
+  const steps = workflow().jobs['github-release']!.steps;
+  const at = (pattern: RegExp) => steps.findIndex((step) => pattern.test(step.run ?? ''));
+  const check = at(/npm view "\$name@\$version" version/);
+  const release = at(/gh release create "\$GITHUB_REF_NAME"/);
+  assert.ok(check >= 0, 'no npm check');
+  assert.ok(release > check, 'the GitHub release comes after the npm check');
+  assert.match(steps[check]!.run!, /for folder in packages\/core packages\/cloudflare packages\/cli; do/);
+  assert.match(steps[check]!.run!, /exit 1/);
+});
+
+test('npm can stage packages from 11.15.0', () => {
+  for (const version of ['11.15.0', '11.19.1', '11.100.0', '12.0.0', '12.2.3']) assert.equal(npmCanStage(version), true, version);
+  for (const version of ['11.14.1', '11.12.1', '10.9.2', '9.99.99', '', 'eleven']) assert.equal(npmCanStage(version), false, version);
+});
+
 test("the release workflow's actions are pinned by SHA, nothing is restored from a cache, and checkout keeps no credentials", () => {
-  const steps = Object.values(workflow().jobs)[0]!.steps;
+  const steps = Object.values(workflow().jobs).flatMap((job) => job.steps);
   for (const step of steps.filter((step) => step.uses)) assert.match(step.uses!, /@[0-9a-f]{40}$/, step.uses);
   const node = steps.find((step) => step.uses?.startsWith('actions/setup-node@'));
   assert.equal(node?.with?.['cache'], undefined, 'a release restores no cache');
-  const checkout = steps.find((step) => step.uses?.startsWith('actions/checkout@'));
-  assert.equal(checkout?.with?.['persist-credentials'], false);
+  const checkouts = steps.filter((step) => step.uses?.startsWith('actions/checkout@'));
+  assert.equal(checkouts.length, 2);
+  for (const checkout of checkouts) assert.equal(checkout.with?.['persist-credentials'], false);
 });
