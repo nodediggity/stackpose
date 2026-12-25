@@ -51,6 +51,21 @@ test('only the vary headers split the cache, and a missing header differs from a
   assert.notEqual(await key({ vary: [] }), made);
 });
 
+test("given params, the path's spelling no longer splits the key; given query names, only those parameters do", async () => {
+  const at = (url: string, changes: Partial<KeyInput> = {}) => key({ url: new URL(url), ...changes });
+  const params = { id: '7' };
+  assert.equal(await at('https://bff.example.com/users/%37/?b=2&a=1', { params }), await key({ params }));
+  assert.notEqual(await key({ params: { id: '8' } }), await key({ params }));
+  // With params, the key doesn't depend on the path, so a params-less key differs.
+  assert.notEqual(await key({ params }), await key());
+
+  const query = ['a'];
+  assert.equal(await at('https://bff.example.com/users/7?a=1&b=9&_=x', { query }), await at('https://bff.example.com/users/7?a=1', { query }));
+  assert.notEqual(await at('https://bff.example.com/users/7?a=2', { query }), await at('https://bff.example.com/users/7?a=1', { query }));
+  assert.notEqual(await at('https://bff.example.com/users/7', { query }), await at('https://bff.example.com/users/7?a=1', { query }));
+  assert.equal(await at('https://bff.example.com/users/7?z=1', { query: [] }), await at('https://bff.example.com/users/7', { query: [] }));
+});
+
 test('pieces never run together into the same key', async () => {
   assert.notEqual(await key({ route: 'GET /a', config: 'b' }), await key({ route: 'GET /', config: 'ab' }));
   assert.notEqual(await key({ url: new URL('https://x/p?a=1%262') }), await key({ url: new URL('https://x/p?a=1&2') }));

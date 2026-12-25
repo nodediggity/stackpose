@@ -18,8 +18,18 @@ export type CacheKeyInput = {
   readonly config: string;
   /** The route that matched, as its method and path pattern, such as `GET /users/:id`. */
   readonly route: string;
-  /** The request's URL. Its path and query are hashed; its origin is the key's own. */
+  /** The request's URL. Its path and query are hashed, unless `params` and `query` say what to use; its origin is the key's own. */
   readonly url: URL;
+  /**
+   * The route's parameters, decoded, in place of the URL's path. A route's path and its parameters say the same
+   * thing, but a path can be written many ways (`/users/1`, `/users/%31`, `/users/1/`) that would each miss the cache.
+   */
+  readonly params?: { readonly [name: string]: string };
+  /**
+   * The query parameters the route reads. When given, only these split the cache: any other parameter changes nothing
+   * the route sends or answers, and keying on it would let a client skip the cache by adding one, such as `?_=1`.
+   */
+  readonly query?: readonly string[];
   /** The request's headers. Only those in `vary` are read. */
   readonly headers: Headers;
   /** The header names, in lower case, whose values split the cache. */
@@ -35,10 +45,13 @@ export type CacheKeyInput = {
  * by name, so its order never splits the cache, and a missing header differs from an empty one.
  */
 export async function cacheKey(input: CacheKeyInput): Promise<string> {
+  const read = input.query;
   // Sorted by name only: the sort is stable, and only the first value of a repeated name is read, so their order counts.
-  const query = [...input.url.searchParams].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const query = [...input.url.searchParams]
+    .filter(([name]) => read === undefined || read.includes(name))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const varied = input.vary.map((name) => [name, input.headers.get(name)]);
-  const pieces = [input.config, input.route, input.url.pathname, query, input.range ?? null, varied];
+  const pieces = [input.config, input.route, input.params ?? input.url.pathname, query, input.range ?? null, varied];
   return `${input.url.origin}/__stackpose/cache/${await sha256(JSON.stringify(pieces))}`;
 }
 

@@ -1,6 +1,7 @@
 import { cacheKey, configHash, expiresHeader, type ResponseCache } from './cache.ts';
-import type { Config, Route } from './config.ts';
+import { stepSets, type Config, type Route } from './config.ts';
 import { readRequest } from './incoming.ts';
+import { requestQueryRead } from './references.ts';
 import { routeTable } from './routes.ts';
 import { tokenCache } from './token.ts';
 import { failureStatus } from './response.ts';
@@ -141,6 +142,10 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
         : [[route, route.versions.map((version) => ({ range: version.range, matches: rangeOf(version.range), runs: { steps: version.steps, respond: version.respond, ...(route.timeout === undefined ? {} : { timeout: route.timeout }) } }))] as const],
     ),
   );
+  // The query parameters each cached route reads, in any of its versions: the only ones that split what it keeps.
+  const queriesRead = new Map<Route, readonly string[]>(
+    config.routes.flatMap((route) => (route.cache === undefined ? [] : [[route, [...new Set(stepSets(route).flatMap((set) => requestQueryRead(set.steps)))]] as const])),
+  );
   /** What answering a request found out, for its metrics. */
   type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; version?: string | null; cache?: 'hit' | 'miss'; health?: true; routeFailed?: true; thrown?: string };
   const wallClock = options.wallClock ?? Date.now;
@@ -195,6 +200,8 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
         config: await hashed,
         route: `${found.route.method} ${found.route.path}`,
         url: new URL(request.url),
+        params: found.params,
+        query: queriesRead.get(found.route) ?? [],
         headers: request.headers,
         vary: caching.vary ?? [],
         ...(seen.version === undefined || seen.version === null ? {} : { range: seen.version }),
