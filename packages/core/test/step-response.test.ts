@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readResponse } from '@stackpose/core';
+import { byteBudget, readResponse } from '@stackpose/core';
 
 const json = (body: string, status = 200, type = 'application/json') => new Response(body, { status, headers: { 'content-type': type } });
 
@@ -100,4 +100,33 @@ test('a response with no length is counted as it arrives, and reading stops once
 test('a response of exactly 5 MB is read', async () => {
   const read = await readResponse(json(`"${'a'.repeat(4_999_998)}"`));
   assert.deepEqual(read, { ok: true, value: 'a'.repeat(4_999_998) });
+});
+
+const overBudget = (total: string) => ({ ok: false, error: { code: 'upstream_too_large', message: `the upstreams' responses to this request are over ${total} together`, status: 200 } });
+
+test("responses that share a budget can't together pass it, though each is under its own limit", async () => {
+  const budget = byteBudget(10);
+  assert.deepEqual(await readResponse(json('"123456"'), { budget }), { ok: true, value: '123456' });
+  assert.equal(budget.remaining, 2);
+  // 3 bytes, well under 5 MB on its own, but only 2 are left of the budget.
+  assert.deepEqual(await readResponse(json('"1"'), { budget }), overBudget('10 bytes'));
+  assert.deepEqual(await readResponse(json(''), { budget }), { ok: true, value: undefined });
+});
+
+test("a content-length over what is left of the budget fails before any of the body is read", async () => {
+  const { response, seen } = streamed(' ', 10, { 'content-length': '5' });
+  assert.deepEqual(await readResponse(response, { budget: byteBudget(4) }), overBudget('4 bytes'));
+  assert.equal(seen.pulled, 0);
+  assert.equal(seen.cancelled, true);
+});
+
+test('a body with no length is cancelled once it passes the budget, and its own limit is named when it passes that first', async () => {
+  const { response, seen } = streamed(' '.repeat(1_000), 100);
+  assert.deepEqual(await readResponse(response, { budget: byteBudget(2_500) }), overBudget('2500 bytes'));
+  assert.equal(seen.pulled, 3);
+  assert.equal(seen.cancelled, true);
+  assert.deepEqual(await readResponse(json('"12345"'), { maxBytes: 4, budget: byteBudget(100) }), {
+    ok: false,
+    error: { code: 'upstream_too_large', message: "the upstream's response is over 4 bytes", status: 200 },
+  });
 });

@@ -26,8 +26,11 @@ export type HandlerOptions<Context extends HandleContext = HandleContext> = {
    * set, and nowhere when `null`. Lines hold only names, codes and times: never bodies, headers, URLs or `env`.
    */
   readonly log?: ((line: string) => void) | null;
-  /** The most, in bytes, a request's body may hold (1 MB unless set) and an upstream's response body (5 MB). */
-  readonly limits?: { readonly requestBytes?: number; readonly upstreamBytes?: number };
+  /**
+   * The most, in bytes, a request's body may hold (1 MB unless set), an upstream's response body (5 MB), and all of one
+   * request's upstream response bodies together (16 MB).
+   */
+  readonly limits?: { readonly requestBytes?: number; readonly upstreamBytes?: number; readonly totalUpstreamBytes?: number };
   /** Where routes with `cache` keep their answers, such as Workers' `caches.default`. Without one, nothing is kept. */
   readonly cache?: ResponseCache;
   /** The time in milliseconds since 1970, for when kept answers expire: `Date.now` unless set. */
@@ -215,7 +218,14 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
       const value = request.headers.get(name);
       if (value !== null) credentials[name] = value;
     }
-    const run = await runRoute(config, route, { request: read.value, env, credentials }, { ...options, tokens, signal: request.signal, ...(options.limits?.upstreamBytes === undefined ? {} : { upstreamBytes: options.limits.upstreamBytes }) });
+    const { upstreamBytes, totalUpstreamBytes } = options.limits ?? {};
+    const run = await runRoute(config, route, { request: read.value, env, credentials }, {
+      ...options,
+      tokens,
+      signal: request.signal,
+      ...(upstreamBytes === undefined ? {} : { upstreamBytes }),
+      ...(totalUpstreamBytes === undefined ? {} : { totalUpstreamBytes }),
+    });
     seen.steps = run.steps;
     if (!run.ok && run.failure.step === undefined) seen.routeFailed = true;
     if (!run.ok) return fail(failureStatus[run.failure.error.code], run.failure, { ...timing(run.steps), ...missed });

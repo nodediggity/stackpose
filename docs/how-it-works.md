@@ -27,7 +27,7 @@ stackpose sits between your app and APIs that hold your users' data, with your c
 - **Upstream answers aren't passed through.** The app gets only what `respond` names. An error never contains an upstream's body, so an error page with internal details doesn't reach the app.
 - **A path can't be steered.** A value put into a step's path is encoded as one segment, so a parameter like `../admin` can't reach a different path on the upstream.
 - **Redirects aren't followed.** An upstream's redirect fails the step, so a call never ends up somewhere the config didn't name, with your credentials.
-- **Sizes are limited.** A request's body over 1 MB is refused, and an upstream's answer over 5 MB fails its step, so one large answer can't use up the Worker's memory.
+- **Sizes are limited.** A request's body over 1 MB is refused, and an upstream's answer over 5 MB fails its step. A route's steps can run at the same time, so all of one request's upstream answers together may hold 16 MB, and the step that passes it fails. One request can't use up the Worker's memory, however many steps its route has.
 - **Headers can't be split.** A header value with a line break fails the step before anything is sent.
 - **Writes are sent once.** A step that writes is never retried, and a route can have only one.
 - **Cache keys are hashed,** so no token or path is stored in the cache, and `validate` refuses a cache that could give one user's answer to another.

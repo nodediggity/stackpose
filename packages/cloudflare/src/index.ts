@@ -25,8 +25,11 @@ export type WorkerOptions = {
   readonly log?: ((line: string) => void) | null;
   /** Where the health check answers, `/__stackpose/health` unless moved; `null` turns it off. */
   readonly healthPath?: string | null;
-  /** The most, in bytes, a request's body may hold (1 MB unless set) and an upstream's response body (5 MB). */
-  readonly limits?: { readonly requestBytes?: number; readonly upstreamBytes?: number };
+  /**
+   * The most, in bytes, a request's body may hold (1 MB unless set), an upstream's response body (5 MB), and all of one
+   * request's upstream response bodies together (16 MB), which keeps a route's parallel steps within the isolate's memory.
+   */
+  readonly limits?: { readonly requestBytes?: number; readonly upstreamBytes?: number; readonly totalUpstreamBytes?: number };
   /**
    * Called once for every request but the health check, after its response is built, with the Worker's whole `env`
    * and `ctx`, so it can write to an Analytics Engine binding. A promise it returns is handed to `ctx.waitUntil`. It
@@ -97,7 +100,7 @@ function checkOptions({ healthPath, limits }: WorkerOptions): void {
   if (healthPath !== undefined && healthPath !== null && !(typeof healthPath === 'string' && healthPath.startsWith('/'))) {
     throw new TypeError('healthPath must start with "/", or be null to turn the health check off');
   }
-  for (const name of ['requestBytes', 'upstreamBytes'] as const) {
+  for (const name of ['requestBytes', 'upstreamBytes', 'totalUpstreamBytes'] as const) {
     const bytes: unknown = limits?.[name];
     if (bytes !== undefined && !(Number.isSafeInteger(bytes) && (bytes as number) > 0)) {
       throw new TypeError(`limits.${name} must be a positive whole number of bytes`);

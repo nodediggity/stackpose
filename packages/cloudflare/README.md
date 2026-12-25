@@ -40,6 +40,7 @@ An option that's wrong, such as a negative limit, throws a `TypeError` naming it
 | `healthPath` | Where the health check answers `200 ok`. `null` turns it off. | `/__stackpose/health` |
 | `limits.requestBytes` | The most a request's body may hold. A bigger one is answered 413. | 1,000,000 (1 MB) |
 | `limits.upstreamBytes` | The most an upstream's response may hold. A bigger one fails the step. | 5,000,000 (5 MB) |
+| `limits.totalUpstreamBytes` | The most all of one request's upstream responses may hold together. The step that passes it fails, so a route's parallel steps stay within the Worker's memory. | 16,000,000 (16 MB) |
 | `cache` | Where routes with `cache` keep their answers. `null` turns caching off. | `caches.default` |
 | `fetch` | How upstreams are called. For tests. | the platform's `fetch` |
 
