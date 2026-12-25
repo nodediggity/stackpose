@@ -35,6 +35,17 @@ function shapeNode(node: Json, values: Values, item: Item): unknown {
 type FunctionMap = { readonly [key: string]: Json };
 
 /**
+ * The longest text `$number`, `$minor` and `$date` read: 100 characters, far more than any amount or date-time. Their
+ * text comes from upstreams, so a longer value is refused before any pattern runs over it.
+ */
+export const maxShapingText = 100;
+
+/** Text short enough for a shaping function to read, or undefined. */
+function shortText(input: unknown): string | undefined {
+  return typeof input === 'string' && input.length <= maxShapingText ? input : undefined;
+}
+
+/**
  * The shaping functions. Each gets its value already shaped, and the map it was written in for its other keys, and
  * returns undefined for input it can't handle.
  */
@@ -43,20 +54,23 @@ const functions = {
   $count: (input: unknown) => (Array.isArray(input) ? input.length : undefined),
   $number: (input: unknown) => {
     if (typeof input === 'number') return input;
-    if (typeof input !== 'string' || !/^-?\d+(\.\d+)?$/.test(input.trim())) return undefined;
-    const number = Number(input);
+    const text = shortText(input);
+    if (text === undefined || !/^-?\d+(\.\d+)?$/.test(text.trim())) return undefined;
+    const number = Number(text);
     return Number.isFinite(number) ? number : undefined;
   },
   $minor: (input: unknown, map: FunctionMap) => {
     const places = Object.hasOwn(map, 'places') ? map.places : 2;
     if (typeof places !== 'number' || !Number.isInteger(places) || places < 0 || places > 4) return undefined;
-    const money = typeof input === 'number' ? moneyParts(String(input)) : typeof input === 'string' ? moneyParts(input.trim()) : undefined;
+    const text = typeof input === 'number' ? String(input) : shortText(input)?.trim();
+    const money = text === undefined ? undefined : moneyParts(text);
     if (!money || money.fraction.length > places) return undefined;
     const minor = Number(`${money.whole}${money.fraction.padEnd(places, '0')}`);
     return Number.isSafeInteger(minor) ? money.sign * minor : undefined;
   },
   $date: (input: unknown) => {
-    const time = typeof input === 'number' ? (Number.isInteger(input) ? input : NaN) : typeof input === 'string' ? isoTime(input) : NaN;
+    const text = shortText(input);
+    const time = typeof input === 'number' ? (Number.isInteger(input) ? input : NaN) : text !== undefined ? isoTime(text) : NaN;
     const date = new Date(time);
     return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
   },
