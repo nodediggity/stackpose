@@ -20,6 +20,10 @@ test('limits that are not positive whole numbers throw at start, naming the opti
       name: 'TypeError',
       message: 'limits.upstreamBytes must be a positive whole number of bytes',
     });
+    assert.throws(() => worker({ limits: { totalUpstreamBytes: bad } }), {
+      name: 'TypeError',
+      message: 'limits.totalUpstreamBytes must be a positive whole number of bytes',
+    });
   }
 });
 
@@ -40,6 +44,12 @@ test('good limits apply through the Worker', async () => {
   assert.equal(tooLarge.status, 502);
   assert.equal((await tooLarge.json()).error.code, 'upstream_too_large');
   assert.equal((await limited.fetch(post('"123"'))).status, 200);
+
+  const budgeted = worker({ limits: { totalUpstreamBytes: 5 } });
+  const overBudget = await budgeted.fetch(post('"12345"'));
+  assert.equal(overBudget.status, 502);
+  assert.equal((await overBudget.json()).error.message, "the upstreams' responses to this request are over 5 bytes together");
+  assert.equal((await budgeted.fetch(post('"123"'))).status, 200);
 });
 
 test('healthPath moves or turns off the health check', async () => {

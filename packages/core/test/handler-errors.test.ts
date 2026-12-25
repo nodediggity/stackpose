@@ -180,3 +180,43 @@ test('a header value with a line break gives 502 invalid_value, and no upstream 
   await settle();
   assert.equal(upstream.calls.length, 0);
 });
+
+/** A route whose steps read nothing of each other, so they run, and hold their answers, at the same time. */
+function parallelSteps(names: readonly string[], limits?: { totalUpstreamBytes?: number }) {
+  const steps = Object.fromEntries(names.map((name) => [name, { upstream: 'api', path: `/${name}`, parse: 'text' }]));
+  const result = validateConfig({ version: 1, upstreams: { api: { baseUrl: 'https://api.example.com' } }, routes: [{ path: '/fan', steps, respond: { done: true } }] });
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.problems));
+  const upstream = fakeUpstream();
+  return { upstream, handle: createHandler(result.config, { fetch: upstream.fetch, clock: fakeClock(), ...(limits === undefined ? {} : { limits }) }) };
+}
+
+const text = (body: string) => new Response(body, { headers: { 'content-type': 'text/plain' } });
+
+test("a request's upstream answers can't together pass totalUpstreamBytes, though each is under upstreamBytes", async () => {
+  const { upstream, handle } = parallelSteps(['a', 'b'], { totalUpstreamBytes: 10 });
+  const responding = handle(new Request('https://bff.example.com/fan'), { env });
+  await settle();
+  upstream.call('/a').reply(text('123456'));
+  await settle();
+  upstream.call('/b').reply(text('12345'));
+  await expectError(await responding, 502, { code: 'upstream_too_large', message: "the upstreams' responses to this request are over 10 bytes together", step: 'b', status: 200 });
+});
+
+test('the request-wide budget is 16 MB unless set, so 20 parallel steps of 5 MB each cannot all be held', async () => {
+  const names = ['a', 'b', 'c', 'd'];
+  // Four answers of exactly 4 MB fill the 16 MB budget, and are read.
+  const fits = parallelSteps(names);
+  const filling = fits.handle(new Request('https://bff.example.com/fan'), { env });
+  await settle();
+  for (const name of names) fits.upstream.call(`/${name}`).reply(text('x'.repeat(4_000_000)));
+  assert.equal((await filling).status, 200);
+
+  // One byte more is refused, though every answer is under the 5 MB each may hold.
+  const over = parallelSteps(names);
+  const passing = over.handle(new Request('https://bff.example.com/fan'), { env });
+  await settle();
+  for (const name of names) over.upstream.call(`/${name}`).reply(text('x'.repeat(name === 'd' ? 4_000_001 : 4_000_000)));
+  const { error } = (await (await passing).json()) as { error: { code: string; message: string } };
+  assert.equal(error.code, 'upstream_too_large');
+  assert.equal(error.message, "the upstreams' responses to this request are over 16 MB together");
+});

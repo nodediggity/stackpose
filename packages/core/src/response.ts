@@ -1,5 +1,5 @@
 import type { ParseMode } from './config.ts';
-import { defaultUpstreamBytes, megabytes, readLimited } from './limits.ts';
+import { defaultUpstreamBytes, megabytes, readLimited, type ByteBudget } from './limits.ts';
 
 /** The ways a step can fail. */
 export type StepErrorCode =
@@ -41,16 +41,19 @@ export type RouteError = StepError | { readonly code: RouteErrorCode; readonly m
 
 export type StepRead = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: StepError };
 
-/** How to read an answer: as JSON (the default) or text, and the most bytes it may hold. */
-export type ReadOptions = { readonly parse?: ParseMode; readonly maxBytes?: number };
+/**
+ * How to read an answer: as JSON (the default) or text, the most bytes it may hold, and the budget it shares with the
+ * request's other upstream answers.
+ */
+export type ReadOptions = { readonly parse?: ParseMode; readonly maxBytes?: number; readonly budget?: ByteBudget };
 
 /**
  * Reads what an upstream answered. Under `parse: json`, a 2xx body is parsed as JSON whatever its
  * content type, and an empty or blank body gives no value; a body that isn't JSON fails. Under `parse: text`,
  * the body is the value, as written. Any other status fails, and its body is cancelled unread. A body
- * over `maxBytes` fails without being read whole.
+ * over `maxBytes`, or over what is left of `budget`, fails without being read whole.
  */
-export async function readResponse(response: Response, { parse = 'json', maxBytes = defaultUpstreamBytes }: ReadOptions = {}): Promise<StepRead> {
+export async function readResponse(response: Response, { parse = 'json', maxBytes = defaultUpstreamBytes, budget }: ReadOptions = {}): Promise<StepRead> {
   const { status } = response;
   if (status < 200 || status > 299) {
     await response.body?.cancel().catch(() => {});
@@ -58,8 +61,13 @@ export async function readResponse(response: Response, { parse = 'json', maxByte
   }
   let text: string;
   try {
-    const read = await readLimited(response, maxBytes);
-    if (!read.ok) return { ok: false, error: { code: 'upstream_too_large', message: `the upstream's response is over ${megabytes(maxBytes)}`, status } };
+    const read = await readLimited(response, maxBytes, budget);
+    if (!read.ok) {
+      const message = read.over === 'budget' && budget !== undefined
+        ? `the upstreams' responses to this request are over ${megabytes(budget.total)} together`
+        : `the upstream's response is over ${megabytes(maxBytes)}`;
+      return { ok: false, error: { code: 'upstream_too_large', message, status } };
+    }
     text = read.text;
   } catch {
     return { ok: false, error: { code: 'upstream_invalid_response', message: "the upstream's response couldn't be read", status } };

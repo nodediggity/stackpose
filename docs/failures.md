@@ -96,7 +96,7 @@ When a request fails, the app gets an error status and a body like this:
 | 502 | `upstream_status` | An upstream answered with a status outside 2xx. |
 | 502 | `upstream_unreachable` | An upstream couldn't be reached. |
 | 502 | `upstream_invalid_response` | An upstream's answer couldn't be read, such as text on a step without `parse: text`. |
-| 502 | `upstream_too_large` | An upstream's answer is over 5 MB. |
+| 502 | `upstream_too_large` | An upstream's answer is over 5 MB, or all of the request's upstream answers together are over 16 MB. |
 | 502 | `upstream_auth_failed` | stackpose couldn't get an access token for an upstream. |
 | 502 | `missing_value`, `invalid_value` | A value a step needs is missing, such as a field another step didn't send, or can't be sent, such as a header with a line break. |
 | 502 | `empty_response` | `respond` gave nothing, because every value it reads is missing. |

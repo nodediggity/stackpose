@@ -8,6 +8,7 @@ import { shape } from './shape.ts';
 import { tokenCache, type TokenCache } from './token.ts';
 import type { Values } from './render.ts';
 import { readResponse, type RouteError, type StepError, type StepErrorCode, type StepRead } from './response.ts';
+import { byteBudget, defaultTotalUpstreamBytes, type ByteBudget } from './limits.ts';
 
 /** What the core calls upstreams with: the platform's fetch, or a test's. */
 export type Fetch = (
@@ -54,6 +55,8 @@ export type RunOptions = {
   readonly signal?: AbortSignal;
   /** The most an upstream's response body may hold, in bytes: 5 MB unless set. */
   readonly upstreamBytes?: number;
+  /** The most all of a run's upstream response bodies may hold together, in bytes: 16 MB unless set. */
+  readonly totalUpstreamBytes?: number;
   /** Where access tokens are kept. A handler keeps one for its life; without one, each run asks for its own. */
   readonly tokens?: TokenCache;
 };
@@ -118,7 +121,8 @@ export const cancelled: RouteFailure = { error: { code: 'cancelled', message: 't
 
 /** Runs a validated route's steps, each as soon as every step it reads has finished. */
 export async function runSteps(config: Config, route: RunnableRoute, input: RouteInput, given: RunOptions): Promise<StepsRun> {
-  const options = withTokens(given);
+  // One budget for every upstream answer this run reads, so parallel steps can't together exhaust memory.
+  const options = { ...withTokens(given), budget: byteBudget(given.totalUpstreamBytes ?? defaultTotalUpstreamBytes) };
   const reads = dependencies(route);
   const results = new Map<string, unknown>();
   const partial = new Map<string, PartialStep>();
@@ -233,7 +237,7 @@ async function call(
   step: Step,
   values: Values,
   credentials: Credentials,
-  options: RunOptions & { readonly tokens: TokenCache },
+  options: Running,
   signal: AbortSignal,
   deadline: number,
   progress: { attempts: number },
@@ -263,6 +267,9 @@ async function call(
   }
 }
 
+/** What a run's steps share: the caller's options, a token cache and the run's byte budget. */
+type Running = RunOptions & { readonly tokens: TokenCache; readonly budget: ByteBudget };
+
 /** The options with a token cache: the caller's, or one for this run alone. */
 function withTokens(options: RunOptions): RunOptions & { readonly tokens: TokenCache } {
   if (options.tokens !== undefined) return { ...options, tokens: options.tokens };
@@ -276,7 +283,7 @@ function retryable(error: StepError): boolean {
 }
 
 /** Makes one attempt at a step's call and reads its answer, within `timeout`. */
-async function attempt(request: StepRequest, parse: ParseMode, timeout: number, options: RunOptions, clock: Clock, signal: AbortSignal): Promise<StepRead> {
+async function attempt(request: StepRequest, parse: ParseMode, timeout: number, options: Running, clock: Clock, signal: AbortSignal): Promise<StepRead> {
   const { url, ...init } = request;
   const attempt = new AbortController();
   const stop = () => attempt.abort();
@@ -294,7 +301,7 @@ async function attempt(request: StepRequest, parse: ParseMode, timeout: number, 
   }
 }
 
-async function send(url: string, init: Omit<StepRequest, 'url'>, parse: ParseMode, options: RunOptions, signal: AbortSignal): Promise<StepRead> {
+async function send(url: string, init: Omit<StepRequest, 'url'>, parse: ParseMode, options: Running, signal: AbortSignal): Promise<StepRead> {
   let response: Response;
   try {
     // A redirect could take the call, with its headers, to a host the config never named, so none is followed.
@@ -302,7 +309,7 @@ async function send(url: string, init: Omit<StepRequest, 'url'>, parse: ParseMod
   } catch {
     return { ok: false, error: { code: 'upstream_unreachable', message: "the upstream couldn't be reached" } };
   }
-  return readResponse(response, { parse, ...(options.upstreamBytes === undefined ? {} : { maxBytes: options.upstreamBytes }) });
+  return readResponse(response, { parse, budget: options.budget, ...(options.upstreamBytes === undefined ? {} : { maxBytes: options.upstreamBytes }) });
 }
 
 /** Why a route failed: a step, or the route itself, such as a `respond` that shaped to nothing. */
