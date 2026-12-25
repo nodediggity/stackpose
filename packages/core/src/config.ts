@@ -54,6 +54,11 @@ export type Upstream = {
   readonly headers?: { readonly [name: string]: string | Secret };
   /** Milliseconds. */
   readonly timeout?: number;
+  /**
+   * What happens to a `/` or `\` in a value put into a step's path: `encode` (the default) sends it as `%2F` or
+   * `%5C`, in the one segment; `refuse` fails the step, for an upstream that decodes them before routing.
+   */
+  readonly pathSlashes?: 'encode' | 'refuse';
 };
 
 export const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'] as const;
@@ -373,6 +378,7 @@ const upstream = (forwarded: readonly string[]) => object({
   auth: optional(describe(auth, 'How stackpose signs in to this upstream: none, forward, api-key, bearer or oauth2-client-credentials.')),
   headers: optional(headers),
   timeout: optional(describe(duration(), 'How long each attempt may take, unless a step says otherwise.')),
+  pathSlashes: optional(describe(oneOf(['encode', 'refuse'] as const), 'A / or \\ in a value put into a path: encode (the default) sends it as %2F or %5C; refuse fails the step, for an upstream that decodes them before routing.')),
 }, {
   check(read, at, problems) {
     const sent = authHeader(read.auth);

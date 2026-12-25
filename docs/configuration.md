@@ -59,6 +59,7 @@ upstreams:
 - **`timeout`** is how long each attempt may take, unless a step sets its own. It's 5 seconds unless set.
 - **`headers`** are sent on every call to this upstream. A value can read the app's forwarded headers or a secret, but not a route's parameters, because these headers apply to every route.
 - **`auth`** says how stackpose signs in to the upstream: by passing on the app's own token, or with a key, a bearer token or OAuth2 client credentials. See [Signing in to upstreams](upstream-auth.md).
+- **`pathSlashes`** says what happens to a `/` or `\` in a value put into a step's path. `encode`, the default, sends it as `%2F` or `%5C`, inside its one segment. `refuse` fails the step with `invalid_value` instead: use it for an upstream that decodes `%2F` before it routes, which would otherwise read the value as more than one segment.
 
 Durations are written like `800ms`, `2s`, `1.5s`, `1m`, `1h` or `1d`, or as a number of milliseconds.
 

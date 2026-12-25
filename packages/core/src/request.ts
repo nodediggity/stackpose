@@ -1,5 +1,5 @@
 import type { Auth, Config, Method, Step } from './config.ts';
-import { renderJson, renderPath, renderText, type Values } from './render.ts';
+import { renderJson, renderPath, renderText, slashInPath, type Values } from './render.ts';
 
 /** What a step sends: header names are in lower case, and the body is JSON text. */
 export type StepRequest = {
@@ -53,6 +53,10 @@ export function stepRequest(config: Config, step: Step, values: Values, credenti
   const upstream = config.upstreams[step.upstream];
   if (upstream === undefined) return { ok: false, error: { code: 'missing_value', message: `unknown upstream "${step.upstream}"` } };
 
+  if (upstream.pathSlashes === 'refuse') {
+    const culprit = slashInPath(step.path, values);
+    if (culprit !== undefined) return failed('path', `\${${culprit}} holds a / or \\, which this upstream refuses in a path`, 'invalid_value');
+  }
   const path = renderPath(step.path, values);
   if (!path.ok) return failed('path', path.error);
   const url = new URL(upstream.baseUrl + path.value);

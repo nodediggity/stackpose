@@ -80,3 +80,21 @@ test("a route that reads $user.tags.0 answers with the user's first tag", async 
   upstream.call('/me').answer(200, { tags: ['admin', 'beta'] });
   assert.deepEqual(await (await responding).json(), { tag: 'admin' });
 });
+
+test('an encoded slash in a route parameter fails the step, and calls nothing, when its upstream has pathSlashes: refuse', async () => {
+  const result = validateConfig({
+    version: 1,
+    upstreams: { api: { baseUrl: 'https://api.example.com', pathSlashes: 'refuse' } },
+    routes: [{ path: '/users/:id', steps: { user: { upstream: 'api', path: '/users/${request.params.id}' } }, respond: '$user' }],
+  });
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.problems));
+  const upstream = fakeUpstream();
+  const handle = createHandler(result.config, { fetch: upstream.fetch, log: null });
+  const response = await handle(new Request('https://bff.example.com/users/..%2F..%2Fadmin'), { env });
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), {
+    error: { code: 'invalid_value', message: 'path: ${request.params.id} holds a / or \\, which this upstream refuses in a path', step: 'user' },
+  });
+  await settle();
+  assert.equal(upstream.calls.length, 0);
+});

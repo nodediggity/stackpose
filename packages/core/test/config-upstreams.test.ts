@@ -78,3 +78,10 @@ test("a step's headers can't set them either", () => {
   const config = { ...minimal(), routes: [{ path: '/home', steps: { user: { upstream: 'api', path: '/me', headers: { host: 'x', 'x-ok': 'y' } } }, respond: null }] };
   assert.deepEqual(problemsOf(config), [{ path: ['routes', 0, 'steps', 'user', 'headers', 'host'], message: "can't be set", hint: "each upstream's host comes from its baseUrl" }]);
 });
+
+test('pathSlashes is encode or refuse, and is left out unless written', () => {
+  const base = { baseUrl: 'https://api.example.com' };
+  assert.equal(accepted(withUpstream(base)).upstreams.api?.pathSlashes, undefined);
+  for (const value of ['encode', 'refuse'] as const) assert.equal(accepted(withUpstream({ ...base, pathSlashes: value })).upstreams.api?.pathSlashes, value);
+  assert.deepEqual(problemsOf(withUpstream({ ...base, pathSlashes: 'drop' })), [{ path: at('pathSlashes'), message: 'must be one of encode, refuse' }]);
+});
