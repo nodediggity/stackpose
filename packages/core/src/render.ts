@@ -64,6 +64,22 @@ export function renderPath(text: string, values: Values): Rendered<string> {
   return { ok: true, value: path };
 }
 
+/**
+ * The first reference in a step's path whose value holds a `/` or `\`, as written in the path, or undefined. Those
+ * are encoded into one segment when sent, but an upstream that decodes `%2F` or `%5C` before routing would read them
+ * as separators again, so an upstream with `pathSlashes: refuse` fails the step instead.
+ */
+export function slashInPath(text: string, values: Values): string | undefined {
+  const template = parsed(text);
+  if (!template.ok) return undefined;
+  for (const part of template.value) {
+    if (typeof part === 'string') continue;
+    const value = resolve(part, values);
+    if (!missing(value) && /[/\\]/.test(asText(value))) return part.text;
+  }
+  return undefined;
+}
+
 /** encodeURIComponent throws on a lone surrogate, which JSON can carry. */
 function encode(text: string): string | undefined {
   try {

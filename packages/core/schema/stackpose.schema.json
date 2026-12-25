@@ -265,6 +265,13 @@
                 "description": "Such as \"800ms\", \"2s\", \"1.5s\", \"1m\", \"1h\" or \"1d\"."
               }
             ]
+          },
+          "pathSlashes": {
+            "description": "A / or \\ in a value put into a path: encode (the default) sends it as %2F or %5C; refuse fails the step, for an upstream that decodes them before routing.",
+            "enum": [
+              "encode",
+              "refuse"
+            ]
           }
         },
         "required": [

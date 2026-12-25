@@ -140,3 +140,24 @@ test('a text step sends accept: */*, and an accept the upstream or step writes s
   assert.equal(built({ path: '/x', parse: 'text', headers: { accept: 'text/csv' } }).headers.accept, 'text/csv');
   assert.equal(built({ path: '/x' }).headers.accept, 'application/json');
 });
+
+test('an upstream with pathSlashes: refuse fails a step whose path value holds a / or \\, naming the reference', () => {
+  const { config, step } = setup({ path: '/things/${request.params.id}' }, { pathSlashes: 'refuse' });
+  const refused = { ok: false, error: { code: 'invalid_value', message: 'path: ${request.params.id} holds a / or \\, which this upstream refuses in a path' } };
+  assert.deepEqual(stepRequest(config, step, values), refused);
+  const withId = (id: string) => ({ ...values, request: { ...values.request, params: { id } } });
+  assert.deepEqual(stepRequest(config, step, withId('a\\b')), refused);
+  const plain = stepRequest(config, step, withId('a b'));
+  assert.ok(plain.ok);
+  assert.equal(plain.value.url, 'https://api.example.com/v2/things/a%20b');
+});
+
+test("pathSlashes: refuse reads only the values put into the path, not the path's own slashes", () => {
+  const request = built({ path: '/things/x/${user.id}', query: { q: '${request.params.id}' } }, { pathSlashes: 'refuse' });
+  assert.equal(request.url, 'https://api.example.com/v2/things/x/u1?q=a+b%2Fc');
+});
+
+test('pathSlashes: encode, the default, sends a / in a value as %2F, in its one segment', () => {
+  assert.equal(built({ path: '/things/${request.params.id}' }, { pathSlashes: 'encode' }).url, 'https://api.example.com/v2/things/a%20b%2Fc');
+  assert.equal(built({ path: '/things/${request.params.id}' }).url, 'https://api.example.com/v2/things/a%20b%2Fc');
+});
