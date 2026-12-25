@@ -68,6 +68,8 @@ A map with one of these keys becomes the function's result. The value given to t
 | `{ $minor: $product.price }` | Money in whole minor units, such as pence or cents, read from `12.5`, `"12.50"`, `"$1,234.50"` or `"12.50 EUR"`. `places: 3` reads three decimal places, for currencies that have them; it's 2 unless set. The value is read as text, so nothing is lost to rounding. |
 | `{ $date: $order.created }` | An ISO 8601 date-time in UTC, from a date-time with an offset or from milliseconds since 1970. |
 
+`$number`, `$minor` and `$date` read text of up to 100 characters, far longer than any amount or date-time. Longer text gives no value, so a huge value from an upstream is never worked through.
+
 Functions can be combined. This counts the unread messages:
 
 ```yaml

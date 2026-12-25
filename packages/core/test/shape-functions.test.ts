@@ -143,3 +143,25 @@ test('$minor gives no value for more decimals than places, a decimal comma, or t
   assert.equal(one({ $minor: '9'.repeat(20) }), undefined);
   for (const places of [-1, 5, 1.5, '2', null]) assert.equal(one({ $minor: '12', places }), undefined, JSON.stringify(places));
 });
+
+test('$number, $minor and $date read text of up to 100 characters, and give no value for longer, before any pattern runs', () => {
+  const read = (fn: Record<string, unknown>, v: unknown) => {
+    const result = shape({ out: fn } as never, { v });
+    assert.ok(result.ok, result.ok ? '' : result.error);
+    return result.value;
+  };
+  const padded = (text: string, length: number) => ' '.repeat(length - text.length) + text;
+  assert.deepEqual(read({ $number: '$v' }, padded('12.5', 100)), { out: 12.5 });
+  assert.deepEqual(read({ $number: '$v' }, padded('12.5', 101)), {});
+  // A well-formed decimal far longer than any amount, as an upstream could send.
+  assert.deepEqual(read({ $number: '$v' }, `0.${'0'.repeat(5000)}1`), {});
+  // The limit counts the text as sent, before the spaces around it are trimmed.
+  assert.deepEqual(read({ $minor: '$v' }, padded('1.25', 100)), { out: 125 });
+  assert.deepEqual(read({ $minor: '$v' }, padded('1.25', 101)), {});
+  const date = (digits: number) => `2026-12-25T10:00:00.${'1'.repeat(digits)}Z`;
+  assert.equal(date(79).length, 100);
+  assert.deepEqual(read({ $date: '$v' }, date(79)), { out: '2026-12-25T10:00:00.111Z' });
+  assert.deepEqual(read({ $date: '$v' }, date(80)), {});
+  // Numbers aren't text, so the limit doesn't apply to them.
+  assert.deepEqual(read({ $number: '$v' }, 1e300), { out: 1e300 });
+});
