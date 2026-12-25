@@ -27,6 +27,10 @@ Each pull request gets a Worker of its own to try, a [Workers Preview](https://d
 
 Workers Previews are in open beta at Cloudflare, so the details may change.
 
+## Rate limiting
+
+One request to stackpose can make as many calls as its route has steps, up to 20, so a flood of requests to it is a bigger flood at your APIs. stackpose doesn't limit how often anyone calls it: put a [rate limiting rule](https://developers.cloudflare.com/waf/rate-limiting-rules/) in front of the Worker, on its custom domain, and keep your APIs' own limits. A cached route helps only for requests it can answer from the cache.
+
 ## Install scripts
 
 A package can run a script of its own when it's installed, and that's how most attacks through npm run their code. So a project made by `init` blocks them: its `.npmrc` holds `ignore-scripts=true`, and every install in the starter's workflow and the stackpose Action is `npm ci --ignore-scripts`. Scripts you run by name, such as `npm run dev` and `npm run deploy`, still run.

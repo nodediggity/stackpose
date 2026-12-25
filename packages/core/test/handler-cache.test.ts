@@ -211,3 +211,57 @@ test("keeping an answer never delays it, and is handed to waitUntil so it can fi
   await handed[0];
   assert.equal(stored, true);
 });
+
+test("a query parameter the route never reads neither splits the cache nor skips it, so ?_=<nonce> can't force a miss", async () => {
+  const { request, cache, calls } = setup();
+  assert.equal((await request('/users/1?_=1')).headers.get('x-stackpose-cache'), 'miss');
+  for (const nonce of ['2', '3', 'abc']) {
+    const again = await request(`/users/1?_=${nonce}&other=x`);
+    assert.equal(again.headers.get('x-stackpose-cache'), 'hit', nonce);
+    assert.deepEqual(await again.json(), { name: 'Ada' });
+  }
+  assert.deepEqual(calls, ['/users/1']);
+  assert.equal(cache.kept.size, 1);
+});
+
+test('a path written another way reads the same answer, as it names the same route parameters', async () => {
+  const { request, calls } = setup();
+  await request('/users/1');
+  for (const path of ['/users/%31', '/users/1/']) assert.equal((await request(path)).headers.get('x-stackpose-cache'), 'hit', path);
+  assert.equal((await request('/users/2')).headers.get('x-stackpose-cache'), 'miss');
+  assert.deepEqual(calls, ['/users/1', '/users/2']);
+});
+
+test('a query parameter a step reads still splits the cache', async () => {
+  const { request, calls } = setup({ steps: { user: { upstream: 'api', path: '/users/${request.params.id}', query: { lang: '${request.query.lang}' } } } });
+  assert.equal((await request('/users/1?lang=en')).headers.get('x-stackpose-cache'), 'miss');
+  assert.equal((await request('/users/1?_=9&lang=en')).headers.get('x-stackpose-cache'), 'hit');
+  assert.equal((await request('/users/1?lang=fr')).headers.get('x-stackpose-cache'), 'miss');
+  assert.equal((await request('/users/1')).headers.get('x-stackpose-cache'), 'miss');
+  assert.equal(calls.length, 3);
+});
+
+test('a query parameter respond reads still splits the cache', async () => {
+  const { request } = setup({ respond: { name: '$user.name', page: '$request.query.page' } });
+  assert.deepEqual(await (await request('/users/1?page=1')).json(), { name: 'Ada', page: '1' });
+  const second = await request('/users/1?page=2');
+  assert.equal(second.headers.get('x-stackpose-cache'), 'miss');
+  assert.deepEqual(await second.json(), { name: 'Ada', page: '2' });
+  assert.equal((await request('/users/1?page=1&_=1')).headers.get('x-stackpose-cache'), 'hit');
+});
+
+test("a query parameter only one version reads splits the route's cache", async () => {
+  const { request, calls } = setup({
+    path: '/home',
+    steps: undefined,
+    respond: undefined,
+    versions: [
+      { range: '>=2', steps: { me: { upstream: 'api', path: '/v2/me', query: { lang: '${request.query.lang}' } } }, respond: '$me.name' },
+      { range: '<2', steps: { me: { upstream: 'api', path: '/v1/me' } }, respond: '$me.name' },
+    ],
+  });
+  await request('/home?lang=en', { 'x-app-version': '2.0' });
+  assert.equal((await request('/home?lang=fr', { 'x-app-version': '2.0' })).headers.get('x-stackpose-cache'), 'miss');
+  assert.equal((await request('/home?lang=en&_=1', { 'x-app-version': '2.0' })).headers.get('x-stackpose-cache'), 'hit');
+  assert.deepEqual(calls, ['/v2/me', '/v2/me']);
+});

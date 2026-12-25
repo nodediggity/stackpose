@@ -68,6 +68,33 @@ export function requestHeadersRead(values: readonly unknown[]): string[] {
   return found;
 }
 
+/**
+ * The query parameters a route's steps and `respond` can read: each `${request.query.*}` in a step's path, query,
+ * headers or body, and each `$request.query.*` in `respond`. Nothing else reads the query: upstream headers can't, and
+ * a step's `default` is never rendered. A cache keeps a route's answer apart only by these, so a parameter no one reads
+ * can't split or skip the cache.
+ */
+export function requestQueryRead(route: RouteSteps): string[] {
+  const found = new Set<string>();
+  const add = (reference: Reference | undefined): void => {
+    if (reference?.root === 'request' && reference.path[0] === 'query' && typeof reference.path[1] === 'string') found.add(reference.path[1]);
+  };
+  const strings = (value: unknown, each: (text: string) => void): void => {
+    if (typeof value === 'string') each(value);
+    else if (Array.isArray(value)) value.forEach((item) => strings(item, each));
+    else if (typeof value === 'object' && value !== null) Object.values(value).forEach((item) => strings(item, each));
+  };
+  const template = (text: string): void => {
+    const parsed = parseTemplate(text);
+    if (parsed.ok) for (const part of parsed.template) if (typeof part !== 'string') add(part);
+  };
+  for (const step of Object.values(route.steps)) strings([step.path, step.query, step.headers, step.body], template);
+  strings(route.respond, (text) => {
+    if (text.startsWith('$') && !text.startsWith('$$') && !text.startsWith('$.')) add(readReference(text.slice(1)));
+  });
+  return [...found];
+}
+
 function textSteps(route: Checked): string[] {
   return Object.entries(route.steps).flatMap(([name, step]) => (step.parse === 'text' ? [name] : []));
 }
