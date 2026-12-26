@@ -1,5 +1,5 @@
 import { cacheKey, configHash, expiresHeader, staleUntilHeader, type ResponseCache } from './cache.ts';
-import { stepSets, type Config, type Route, type RouteCache } from './config.ts';
+import { stepSets, type CacheStore, type Config, type Route, type RouteCache } from './config.ts';
 import { readRequest } from './incoming.ts';
 import { requestQueryRead } from './references.ts';
 import { routeTable } from './routes.ts';
@@ -64,6 +64,11 @@ export type HandleContext = {
   readonly env: { readonly [name: string]: string };
   /** Keeps the platform running until a promise settles, after the response is sent, as Workers' `ctx.waitUntil`. */
   readonly waitUntil?: (promise: Promise<unknown>) => void;
+  /**
+   * Stores for this request, for a platform whose stores arrive with each request, as Workers' KV bindings do. `kv` is
+   * where routes with `cache.store: kv` keep their answers; `null` or unset, such a route answers 500.
+   */
+  readonly stores?: { readonly kv?: ResponseCache | null };
 };
 
 export type Handle<Context extends HandleContext = HandleContext> = (request: Request, context: Context) => Promise<Response>;
@@ -85,6 +90,9 @@ function errorResponse(
   };
   return new Response(JSON.stringify({ error: body }), { status, headers: { 'content-type': jsonType, 'cache-control': 'no-store', ...headers } });
 }
+
+/** What a bug in stackpose, or a platform set up wrongly, answers: nothing about either. */
+const internalError = { error: { code: 'internal', message: 'stackpose hit an unexpected error' } } as const;
 
 function notAllowed(allow: readonly string[]): Response {
   const listed = allow.join(', ');
@@ -162,7 +170,7 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     config.routes.flatMap((route) => (route.cache === undefined ? [] : [[route, [...new Set(stepSets(route).flatMap((set) => requestQueryRead(set.steps)))]] as const])),
   );
   /** What answering a request found out, for its metrics. */
-  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; version?: string | null; cache?: 'hit' | 'miss' | 'stale' | 'refresh'; health?: true; routeFailed?: true; thrown?: string };
+  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; version?: string | null; cache?: 'hit' | 'miss' | 'stale' | 'refresh'; health?: true; routeFailed?: true; thrown?: string; unavailable?: CacheStore };
   const wallClock = options.wallClock ?? Date.now;
   /** Reports a refresh, after the response, with the request's context. */
   type Told = (seen: Seen, status: number, began: number) => void;
@@ -210,7 +218,7 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     }
     told(seen, run.ok ? 200 : failureStatus[run.failure.error.code], began);
   };
-  const answer = async (request: Request, env: HandleContext['env'], seen: Seen, began: number, keep: (promise: Promise<unknown>) => void, told: Told): Promise<Response> => {
+  const answer = async (request: Request, { env, stores }: HandleContext, seen: Seen, began: number, keep: (promise: Promise<unknown>) => void, told: Told): Promise<Response> => {
     const fail = (status: number, failure: Parameters<typeof errorResponse>[1], headers?: { readonly [name: string]: string }) => {
       seen.code = failure.error.code;
       return errorResponse(status, failure, headers);
@@ -251,8 +259,15 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     }
     const timing = (steps: readonly StepReport[]): Record<string, string> =>
       options.serverTiming === false ? {} : { 'server-timing': serverTiming(steps, clock.now() - began) };
-    const { cache } = options;
     const caching = found.route.cache;
+    const kept = caching?.store === 'kv' ? stores?.kv : options.cache;
+    if (caching?.store === 'kv' && (kept === undefined || kept === null)) {
+      // The platform was set up without the store the config names: a deploy's mistake, never the app's.
+      seen.code = 'cache_unavailable';
+      seen.unavailable = 'kv';
+      return errorResponse(500, internalError);
+    }
+    const cache = kept ?? undefined;
     let key: string | undefined;
     if (cache !== undefined && caching !== undefined) {
       hashed ??= configHash(config);
@@ -338,6 +353,7 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
         outcome === 'failed' ? [{ msg: 'step failed', route, method, step, code, status, attempts, durationMs, ...marked }] : [],
       );
       if (seen.thrown !== undefined) lines.push({ msg: 'internal error', method, error: seen.thrown });
+      if (seen.unavailable !== undefined) lines.push({ msg: 'cache unavailable', route, method, store: seen.unavailable });
       if (seen.routeFailed) lines.push({ msg: 'route failed', route, method, code: seen.code, durationMs: clock.now() - began, ...marked });
       for (const line of lines) {
         try {
@@ -349,18 +365,17 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     }
   };
   return async (request, context) => {
-    const { env } = context;
     const began = clock.now();
     const seen: Seen = { route: null, steps: [] };
     let response: Response;
     try {
       // Work that finishes after the response, such as keeping it in the cache. Without waitUntil, it still runs.
-      response = await answer(request, env, seen, began, (promise) => context.waitUntil?.(promise), (again, status, from) => tell(request.method, again, status, from, context));
+      response = await answer(request, context, seen, began, (promise) => context.waitUntil?.(promise), (again, status, from) => tell(request.method, again, status, from, context));
     } catch (error) {
       // A bug in stackpose. Its message could hold values from the request, so only its name is kept.
       seen.code = 'internal';
       seen.thrown = error instanceof Error ? error.name : typeof error;
-      response = errorResponse(500, { error: { code: 'internal', message: 'stackpose hit an unexpected error' } });
+      response = errorResponse(500, internalError);
     }
     tell(request.method, seen, response.status, began, context);
     // A cache in front must keep each app version's answer apart.
