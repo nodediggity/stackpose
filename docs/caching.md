@@ -13,9 +13,9 @@ routes:
     respond: { name: $product.name }
 ```
 
-What's kept is split by the hostname, the route, its parameters, the query parameters the route reads (in any order), the version range that answered, each `vary` header's value, and the config, so a deploy with a changed config starts afresh. A query parameter the route never reads, in a step or in `respond`, changes nothing it sends or answers, so it doesn't split the cache: an app or a visitor can't skip the cache by adding one, such as `?_=1`. A path written another way, such as `/products/%31` for `/products/1`, reads the same answer. The key is one hash, so no token or path sits in the cache. Only a full answer is kept: errors and partial answers never are. The app can't skip the cache, and the answer to the app still says `cache-control: no-store`.
+What's kept is split by the hostname, the route, its parameters, the query parameters the route reads (in any order), the version range that answered, each `vary` header's value, the values of the [token's claims](tokens.md#caching) the route reads, and the config, so a deploy with a changed config starts afresh. A query parameter the route never reads, in a step or in `respond`, changes nothing it sends or answers, so it doesn't split the cache: an app or a visitor can't skip the cache by adding one, such as `?_=1`. A path written another way, such as `/products/%31` for `/products/1`, reads the same answer. The key is one hash, so no token or path sits in the cache. Only a full answer is kept: errors and partial answers never are. The app can't skip the cache, and the answer to the app still says `cache-control: no-store`.
 
-Every answer to a cached route carries `x-stackpose-cache: hit`, `miss` or, with `stale`, `stale`. A hit runs no steps, its `Server-Timing` is `cache;desc=hit`, and metrics say `cache: "hit"`.
+Every answer to a cached route carries `x-stackpose-cache: hit`, `miss` or, with `stale`, `stale`. A hit runs no steps, its `Server-Timing` is `cache;desc=hit`, and metrics say `cache: "hit"`. With [`tokens`](tokens.md), the app's token is checked before the cache, so a request without a valid one never gets a kept answer.
 
 ## Answering stale while refreshing
 

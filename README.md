@@ -76,6 +76,7 @@ routes:
 - [Configuration](docs/configuration.md): upstreams, routes, steps, and reading values with `${...}`.
 - [Responses](docs/responses.md): shaping what the app gets back, with `$map` and the shaping functions.
 - [Failures and timeouts](docs/failures.md): `onError`, time limits, retries, and the errors the app gets.
+- [Checking the app's token](docs/tokens.md): refusing requests without a valid sign-in token, and reading its claims.
 - [Signing in to upstreams](docs/upstream-auth.md): forwarding the app's token, keys, OAuth2 client credentials and secrets.
 - [App versions](docs/app-versions.md): answering each app version differently.
 - [Caching](docs/caching.md): keeping a route's answer for a while.

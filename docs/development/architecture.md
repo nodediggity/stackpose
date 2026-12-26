@@ -39,6 +39,7 @@ Each file in `packages/core/src` does one job:
 | `shape.ts` | Building the response from `respond`. |
 | `handler.ts` | `createHandler`, which ties it together for one request. |
 | `token.ts`, `cache.ts`, `semver.ts`, `openapi.ts` | OAuth2 tokens, cache keys, app versions and the OpenAPI document. |
+| `jwt.ts`, `jwks.ts` | Checking the app's token against the issuer's keys, and fetching and keeping those keys. |
 
 The engine never reads the clock or calls `fetch` directly: the handler is given a `fetch`, and a clock with `now` and `wait`. That's what lets the tests control time and upstreams completely.
 
