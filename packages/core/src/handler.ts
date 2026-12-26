@@ -1,5 +1,5 @@
-import { cacheKey, configHash, expiresHeader, type ResponseCache } from './cache.ts';
-import { stepSets, type Config, type Route } from './config.ts';
+import { cacheKey, configHash, expiresHeader, staleUntilHeader, type ResponseCache } from './cache.ts';
+import { stepSets, type Config, type Route, type RouteCache } from './config.ts';
 import { readRequest } from './incoming.ts';
 import { requestQueryRead } from './references.ts';
 import { routeTable } from './routes.ts';
@@ -50,8 +50,11 @@ export type RequestMetrics = {
   readonly code?: string;
   /** For a route with versions: the range that answered, or `null` when none did. */
   readonly version?: string | null;
-  /** For a route with `cache`, when a cache was given: whether the answer was kept from before. */
-  readonly cache?: 'hit' | 'miss';
+  /**
+   * For a route with `cache`, when a cache was given: whether the answer was kept from before (`hit`), kept but past its
+   * ttl and within `stale` (`stale`), or not kept (`miss`).
+   */
+  readonly cache?: 'hit' | 'miss' | 'stale';
   readonly steps: readonly StepReport[];
 };
 
@@ -115,6 +118,17 @@ async function whileWanted<T>(signal: AbortSignal, work: Promise<T>): Promise<T 
   }
 }
 
+/**
+ * A route's answer as it is kept: fresh until its ttl, then, with `stale`, servable while it refreshes until `stale` more
+ * has passed. The platform may drop it once both have.
+ */
+function toKeep(body: string, caching: RouteCache, now: number): Response {
+  const stale = caching.stale ?? 0;
+  const headers: Record<string, string> = { 'content-type': jsonType, 'cache-control': `max-age=${Math.ceil((caching.ttl + stale) / 1000)}`, [expiresHeader]: String(now + caching.ttl) };
+  if (caching.stale !== undefined) headers[staleUntilHeader] = String(now + caching.ttl + caching.stale);
+  return new Response(body, { headers });
+}
+
 /** Each step that ran, in the route's order, then the route's whole time, in whole milliseconds. */
 function serverTiming(steps: readonly StepReport[], totalMs: number): string {
   return [...steps.map((each) => `${each.step};dur=${Math.round(each.durationMs)}`), `total;dur=${Math.round(totalMs)}`].join(', ');
@@ -147,7 +161,7 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     config.routes.flatMap((route) => (route.cache === undefined ? [] : [[route, [...new Set(stepSets(route).flatMap((set) => requestQueryRead(set.steps)))]] as const])),
   );
   /** What answering a request found out, for its metrics. */
-  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; version?: string | null; cache?: 'hit' | 'miss'; health?: true; routeFailed?: true; thrown?: string };
+  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; version?: string | null; cache?: 'hit' | 'miss' | 'stale'; health?: true; routeFailed?: true; thrown?: string };
   const wallClock = options.wallClock ?? Date.now;
   let hashed: Promise<string> | undefined;
   const answer = async (request: Request, env: HandleContext['env'], seen: Seen, began: number, keep: (promise: Promise<unknown>) => void): Promise<Response> => {
@@ -208,10 +222,12 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
       });
       seen.cache = 'miss';
       const kept = await cache.match(key).catch(ignore);
-      if (kept !== undefined && Number(kept.headers.get(expiresHeader)) > wallClock()) {
-        seen.cache = 'hit';
-        const shown = options.serverTiming === false ? {} : { 'server-timing': `cache;desc=hit, total;dur=${Math.round(clock.now() - began)}` };
-        return new Response(await kept.text(), { status: 200, headers: { 'content-type': jsonType, 'cache-control': 'no-store', 'x-stackpose-cache': 'hit', ...shown } });
+      const now = wallClock();
+      const state = kept === undefined ? 'miss' : Number(kept.headers.get(expiresHeader)) > now ? 'hit' : Number(kept.headers.get(staleUntilHeader)) > now ? 'stale' : 'miss';
+      if (kept !== undefined && state !== 'miss') {
+        seen.cache = state;
+        const shown = options.serverTiming === false ? {} : { 'server-timing': `cache;desc=${state}, total;dur=${Math.round(clock.now() - began)}` };
+        return new Response(await kept.text(), { status: 200, headers: { 'content-type': jsonType, 'cache-control': 'no-store', 'x-stackpose-cache': state, ...shown } });
       }
       // Not awaited: cancelling a body can wait on others reading the same stream.
       void kept?.body?.cancel().catch(ignore);
@@ -240,10 +256,7 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     if (run.partial.length === 0) {
       const body = JSON.stringify(run.value);
       if (cache !== undefined && caching !== undefined && key !== undefined) {
-        const stored = new Response(body, {
-          headers: { 'content-type': jsonType, 'cache-control': `max-age=${Math.ceil(caching.ttl / 1000)}`, [expiresHeader]: String(wallClock() + caching.ttl) },
-        });
-        keep(cache.put(key, stored).catch(ignore));
+        keep(cache.put(key, toKeep(body, caching, wallClock())).catch(ignore));
       }
       return new Response(body, { status: 200, headers });
     }
