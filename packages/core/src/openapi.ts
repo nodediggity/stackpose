@@ -196,6 +196,10 @@ export function openApi(config: Config, options: OpenApiOptions = {}): OpenApiRe
     if (appVersion === undefined) return { ok: false, message: `"${options.appVersion}" isn't an app version, such as 4.2.0` };
   }
   const schemes: { [name: string]: JsonSchema } = {};
+  if (config.tokens !== undefined) {
+    const header = (config.tokens.header ?? 'authorization').toLowerCase();
+    schemes.bearerAuth = header === 'authorization' ? { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } : { type: 'apiKey', in: 'header', name: header, description: 'Bearer, followed by the token' };
+  }
   const paths: { [path: string]: { [method: string]: JsonSchema } } = {};
   // Ids are given in the config's order, before any route is left out, so a route keeps its id for every app version.
   const used = new Set<string>();
@@ -217,9 +221,13 @@ export function openApi(config: Config, options: OpenApiOptions = {}): OpenApiRe
       .sort()
       .map((path) => [path, Object.fromEntries(Object.entries(paths[path]!).sort(([a], [b]) => (a < b ? -1 : 1)))]),
   );
+  const errorContent = { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } };
   const components: { [part: string]: JsonSchema } = {
     schemas: { Error: errorSchema() },
-    responses: { Error: { description: 'Something went wrong; the code says what.', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } } },
+    responses: {
+      Error: { description: 'Something went wrong; the code says what.', content: errorContent },
+      ...(config.tokens === undefined ? {} : { InvalidToken: { description: "The request's token is missing or isn't valid.", content: errorContent } }),
+    },
   };
   if (Object.keys(schemes).length > 0) components.securitySchemes = Object.fromEntries(Object.entries(schemes).sort(([a], [b]) => (a < b ? -1 : 1)));
   const info = config.openapi;
@@ -229,6 +237,7 @@ export function openApi(config: Config, options: OpenApiOptions = {}): OpenApiRe
       openapi: '3.1.0',
       info: { title: info?.title ?? 'stackpose', version: info?.version ?? '0.0.0' },
       ...(info?.servers ? { servers: info.servers.map((url) => ({ url })) } : {}),
+      ...(config.tokens === undefined ? {} : { security: [{ bearerAuth: [] }] }),
       paths: sortedPaths,
       components,
     },
@@ -252,6 +261,8 @@ function operationFor(config: Config, route: Route, id: string, appVersion: Vers
   let body = false;
   const security = new Set<string>();
   const authHeaders = new Set<string>();
+  // The app's token is its own scheme, so forwarding the header it comes in isn't listed again.
+  const tokenHeader = config.tokens === undefined ? undefined : (config.tokens.header ?? 'authorization').toLowerCase();
   for (const set of sets) {
     const called = new Set(Object.values(set.steps).map((step) => step.upstream));
     const upstreams = [...called].map((name) => config.upstreams[name]!);
@@ -262,12 +273,26 @@ function operationFor(config: Config, route: Route, id: string, appVersion: Vers
     for (const upstream of upstreams) {
       if (upstream.auth?.type !== 'forward') continue;
       const header = upstream.auth.header.toLowerCase();
+      authHeaders.add(header);
+      if (header === tokenHeader) continue;
       const scheme = header === 'authorization' ? 'bearer' : header;
       schemes[scheme] = header === 'authorization' ? { type: 'http', scheme: 'bearer' } : { type: 'apiKey', in: 'header', name: header };
       security.add(scheme);
-      authHeaders.add(header);
     }
   }
+  if (tokenHeader !== undefined) authHeaders.add(tokenHeader);
+  const token = tokenHeader === undefined ? 'none' : (route.token ?? 'required');
+  const forwarded = Object.fromEntries([...security].sort().map((name) => [name, []]));
+  // Without tokens, a route's forwarded auth is its security. With them, the document's is the app's token, and a route
+  // says only where it differs: an optional token, no token, or forwarded headers as well.
+  const requirements =
+    tokenHeader === undefined
+      ? security.size > 0 ? [forwarded] : undefined
+      : token === 'required'
+        ? security.size > 0 ? [{ bearerAuth: [], ...forwarded }] : undefined
+        : token === 'optional'
+          ? [{ bearerAuth: [], ...forwarded }, forwarded]
+          : security.size > 0 ? [forwarded] : [];
   // The auth headers are the security scheme's, and the version header is its own parameter.
   const versionHeader = config.versionHeader ?? 'x-app-version';
   for (const name of [...authHeaders, versionHeader]) headers.delete(name);
@@ -298,8 +323,13 @@ function operationFor(config: Config, route: Route, id: string, appVersion: Vers
     operationId: id,
     ...(parameters.length > 0 ? { parameters } : {}),
     ...(body ? { requestBody: { required: true, content: { 'application/json': { schema: {} } } } } : {}),
-    responses: { '200': answer, '4XX': { $ref: '#/components/responses/Error' }, '5XX': { $ref: '#/components/responses/Error' } },
-    ...(security.size > 0 ? { security: [Object.fromEntries([...security].sort().map((name) => [name, []]))] } : {}),
+    responses: {
+      '200': answer,
+      ...(token === 'none' ? {} : { '401': { $ref: '#/components/responses/InvalidToken' } }),
+      '4XX': { $ref: '#/components/responses/Error' },
+      '5XX': { $ref: '#/components/responses/Error' },
+    },
+    ...(requirements === undefined ? {} : { security: requirements }),
   };
 }
 
