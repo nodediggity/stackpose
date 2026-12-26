@@ -38,6 +38,7 @@ The starter that `stackpose init` makes begins with a line telling your editor w
 | `routes` | The paths your app calls. |
 | `forwardHeaders` | The app's request headers that steps may read. See [Reading the app's headers](#reading-the-apps-headers). |
 | `versionHeader`, `missingVersion`, `defaultVersion` | How the app says which version it is. See [App versions](app-versions.md). |
+| `shared` | Steps and responses that versions take with `extends`, by name. See [Sharing steps between versions](app-versions.md#sharing-steps-between-versions). |
 | `openapi` | The title, version and servers for `stackpose build --openapi`. See [OpenAPI](openapi.md). |
 
 Any other key is an error, and `validate` suggests the one you probably meant.
