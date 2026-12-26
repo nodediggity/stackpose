@@ -58,6 +58,7 @@ upstreams:
       clientId: { secret: BILLING_CLIENT_ID }
       clientSecret: { secret: BILLING_CLIENT_SECRET }
       scopes: [billing.read]   # optional
+      audience: https://billing.example.com   # optional: the API the token is for
 ```
 
 ```sh
@@ -66,6 +67,16 @@ npx wrangler secret put BILLING_CLIENT_SECRET
 ```
 
 The Worker asks `tokenUrl` for an access token, signing in with HTTP Basic (or `clientAuth: body`), and sends it as `authorization: Bearer <token>`. `tokenUrl` must use https, except on `localhost`.
+
+| Key | What it is |
+|---|---|
+| `tokenUrl` | Where the token is asked for. |
+| `clientId`, `clientSecret` | The client's credentials, as secrets. |
+| `scopes` | The scopes to ask for, sent as `scope`. Optional. |
+| `audience` | The API the token is for, sent as `audience`. Optional, but some providers need it: Auth0 gives no token without it, unless the tenant has a default audience. |
+| `clientAuth` | `basic` (the default) sends the credentials as HTTP Basic, `body` sends them in the form. Auth0 accepts both. |
+
+For Auth0, `tokenUrl` is `https://<your tenant>/oauth/token`, and `audience` is the API's identifier, as set under Applications › APIs. The client must be a machine-to-machine application granted that API.
 
 - **Tokens are kept** in each isolate until 60 seconds before they expire, or half their life for a short-lived token, or 5 minutes when the answer has no `expires_in`. Requests share one token request.
 - **A 401 from the upstream** makes the next request fetch a new token.
