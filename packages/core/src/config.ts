@@ -107,6 +107,8 @@ export type RouteVersion = RouteSteps & { readonly range: string };
 export type RouteCache = {
   /** Milliseconds. */
   readonly ttl: number;
+  /** Milliseconds past `ttl` that an answer may still be served while a fresh one loads. */
+  readonly stale?: number;
   /** Header names, in lower case. */
   readonly vary?: readonly string[];
 };
@@ -282,14 +284,19 @@ const forwardHeader = refine(string(), { pattern: headerName.source, not: { enum
 /** A day: the longest a route may keep its answer. */
 const maxTtl = 86_400_000;
 
+/** A week: the longest an answer past its ttl may still be served while it refreshes. */
+const maxStale = 7 * maxTtl;
+
 const routeCache = object(
   {
     ttl: describe(duration(), 'How long an answer is kept, from 1s to 1d.'),
+    stale: optional(describe(duration(), 'How long past ttl an answer may still be served while a fresh one loads, from 1s to 7d.')),
     vary: optional(describe(list(forwardHeader, 'header'), 'Request headers whose values split what is kept, such as accept-language.')),
   },
   {
     check(read, at, problems) {
       if (read.ttl < 1000 || read.ttl > maxTtl) problems.push({ path: [...at, 'ttl'], message: 'must be from 1s to 1d' });
+      if (read.stale !== undefined && (read.stale < 1000 || read.stale > maxStale)) problems.push({ path: [...at, 'stale'], message: 'must be from 1s to 7d' });
     },
   },
 );

@@ -681,6 +681,21 @@
                   }
                 ]
               },
+              "stale": {
+                "description": "How long past ttl an answer may still be served while a fresh one loads, from 1s to 7d.",
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Milliseconds."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(\\d+)(?:\\.(\\d+))?(ms|s|m|h|d)$",
+                    "description": "Such as \"800ms\", \"2s\", \"1.5s\", \"1m\", \"1h\" or \"1d\"."
+                  }
+                ]
+              },
               "vary": {
                 "description": "Request headers whose values split what is kept, such as accept-language.",
                 "type": "array",

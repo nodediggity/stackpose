@@ -31,7 +31,17 @@ test('ttl is from 1s to 1d, and is required', () => {
   assert.deepEqual(problemsOf(config({ cache: { ttl: '999ms' } })), [{ path: at('ttl'), message: 'must be from 1s to 1d' }]);
   assert.deepEqual(problemsOf(config({ cache: { ttl: '25h' } })), [{ path: at('ttl'), message: 'must be from 1s to 1d' }]);
   assert.deepEqual(problemsOf(config({ cache: {} })), [{ path: at('ttl'), message: 'is required' }]);
-  assert.deepEqual(problemsOf(config({ cache: { ttl: '1m', store: 'kv' } })), [{ path: at('store'), message: 'is not a known key', hint: 'expected one of ttl, vary' }]);
+  assert.deepEqual(problemsOf(config({ cache: { ttl: '1m', store: 'kv' } })), [{ path: at('store'), message: 'is not a known key', hint: 'did you mean "stale"?' }]);
+});
+
+test('stale is how long an answer past its ttl may still be served while it refreshes, from 1s to 7d', () => {
+  const result = validateConfig(config({ cache: { ttl: '5m', stale: '1h' } }));
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.problems));
+  assert.deepEqual(routeOf(result.config).cache, { ttl: 300_000, stale: 3_600_000 });
+  assert.ok(validateConfig(config({ cache: { ttl: '1m', stale: '1s' } })).ok);
+  assert.ok(validateConfig(config({ cache: { ttl: '1m', stale: '7d' } })).ok);
+  assert.deepEqual(problemsOf(config({ cache: { ttl: '1m', stale: '999ms' } })), [{ path: at('stale'), message: 'must be from 1s to 7d' }]);
+  assert.deepEqual(problemsOf(config({ cache: { ttl: '1m', stale: '169h' } })), [{ path: at('stale'), message: 'must be from 1s to 7d' }]);
 });
 
 test('vary holds header names that can split the cache', () => {
