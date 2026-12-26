@@ -9,9 +9,12 @@ on:
 permissions:
   contents: read
 
+# Each pull request has its own group, and pushes to main have theirs. A merged pull request's ref is
+# main, so with one group by ref, its cleanup would cancel the merge's deploy. A deploy that has
+# started always finishes; a pull request's newer push cancels its older preview run.
 concurrency:
-  group: stackpose-${{ github.ref }}
-  cancel-in-progress: true
+  group: stackpose-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:

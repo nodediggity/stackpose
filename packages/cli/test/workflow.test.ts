@@ -11,7 +11,7 @@ type Job = {
   environment?: { name: string; url?: string };
   steps: Step[];
 };
-type Workflow = { on: Record<string, unknown>; permissions: Record<string, string>; jobs: Record<string, Job> };
+type Workflow = { on: Record<string, unknown>; permissions: Record<string, string>; concurrency: { group: string; 'cancel-in-progress': string | boolean }; jobs: Record<string, Job> };
 
 const text = readFileSync(new URL('../templates/basic/_github/workflows/deploy.yml', import.meta.url), 'utf8');
 const workflow = parse(text) as Workflow;
@@ -77,4 +77,49 @@ test("only main deploys to production, and every Cloudflare step uses the pinned
 
 test('no step reads text a pull request author controls, such as its title or branch name, into a command', () => {
   assert.doesNotMatch(text, /github\.event\.pull_request\.(title|body|head\.ref|head\.label)|github\.head_ref/);
+});
+
+/** What a run sees, for the few expressions the concurrency block uses. */
+type Run = { readonly event_name: string; readonly ref: string; readonly number?: number };
+
+/** Works out a `${{ }}` expression the way GitHub does, for the forms the concurrency block uses: names, `||`, `==` and strings. */
+function evaluate(expression: string, run: Run): string | boolean {
+  const value = (term: string): string | number | boolean | undefined => {
+    const trimmed = term.trim();
+    if (/^'.*'$/.test(trimmed)) return trimmed.slice(1, -1);
+    if (trimmed === 'github.event_name') return run.event_name;
+    if (trimmed === 'github.ref') return run.ref;
+    if (trimmed === 'github.event.pull_request.number') return run.number;
+    throw new Error(`the test can't read ${trimmed}`);
+  };
+  const one = (part: string): string | boolean => {
+    const either = part.split('||');
+    if (either.length > 1) return String(either.map((each) => value(each)).find((each) => each !== undefined && each !== '' && each !== false) ?? '');
+    const [left, right] = part.split('==');
+    if (right !== undefined) return value(left!) === value(right);
+    return String(value(part) ?? '');
+  };
+  const whole = /^\$\{\{(.*)\}\}$/.exec(expression.trim());
+  if (whole) return one(whole[1]!);
+  return expression.replace(/\$\{\{(.*?)\}\}/g, (_, inner: string) => String(one(inner)));
+}
+
+const merge: readonly Run[] = [
+  { event_name: 'push', ref: 'refs/heads/main' },
+  // For a merged pull request, GitHub gives the base branch as the ref.
+  { event_name: 'pull_request', ref: 'refs/heads/main', number: 7 },
+];
+
+test("a merge's deploy and the closed pull request's cleanup never share a concurrency group, so cleanup can't cancel the deploy", () => {
+  const [push, closed] = merge.map((run) => evaluate(workflow.concurrency.group, run));
+  assert.notEqual(push, closed);
+});
+
+test("a deploy to main that has started always finishes, and a pull request's newer push cancels its older preview run", () => {
+  const cancels = (run: Run) => evaluate(String(workflow.concurrency['cancel-in-progress']), run);
+  assert.equal(cancels({ event_name: 'push', ref: 'refs/heads/main' }), false);
+  const opened = { event_name: 'pull_request', ref: 'refs/pull/7/merge', number: 7 };
+  assert.equal(cancels(opened), true);
+  assert.equal(evaluate(workflow.concurrency.group, opened), evaluate(workflow.concurrency.group, { ...opened, ref: 'refs/heads/main' }));
+  assert.notEqual(evaluate(workflow.concurrency.group, opened), evaluate(workflow.concurrency.group, { ...opened, number: 8 }));
 });
