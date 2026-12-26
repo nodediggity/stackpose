@@ -103,7 +103,7 @@ const structuralMistakes: Record<string, unknown> = {
   'an unknown onError': changed((c) => (c.routes[0].steps.user.onError = 'ignore')),
   'an unknown parse': changed((c) => (c.routes[0].steps.user.parse = 'html')),
   'a cache without a ttl': changed((c) => (c.routes[0].cache = { vary: ['x-a'] })),
-  'a cache with an unknown key': changed((c) => (c.routes[0].cache = { ttl: '1m', store: 'kv' })),
+  'a cache with an unknown key': changed((c) => (c.routes[0].cache = { ttl: '1m', where: 'kv' })),
   'six retry attempts': changed((c) => (c.routes[0].steps.user.retry = { attempts: 6 })),
   'retry as a number': changed((c) => (c.routes[0].steps.user.retry = 2)),
 };

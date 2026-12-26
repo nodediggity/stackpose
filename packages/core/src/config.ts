@@ -103,12 +103,17 @@ export type RouteSteps = {
 /** One way a route answers, for the app versions its range matches. */
 export type RouteVersion = RouteSteps & { readonly range: string };
 
+/** Where a route keeps its answers: the platform's cache (on Workers, the Cache API, per data centre), or KV, shared by all. */
+export type CacheStore = 'cache' | 'kv';
+
 /** How long a route keeps its answer, and the request headers whose values split what it keeps. */
 export type RouteCache = {
   /** Milliseconds. */
   readonly ttl: number;
   /** Milliseconds past `ttl` that an answer may still be served while a fresh one loads. */
   readonly stale?: number;
+  /** Where answers are kept: the platform's cache unless `kv`. */
+  readonly store?: CacheStore;
   /** Header names, in lower case. */
   readonly vary?: readonly string[];
 };
@@ -291,6 +296,7 @@ const routeCache = object(
   {
     ttl: describe(duration(), 'How long an answer is kept, from 1s to 1d.'),
     stale: optional(describe(duration(), 'How long past ttl an answer may still be served while a fresh one loads, from 1s to 7d.')),
+    store: optional(describe(oneOf(['cache', 'kv'] as const), 'Where answers are kept: the Cache API, per data centre, unless kv, shared by all.')),
     vary: optional(describe(list(forwardHeader, 'header'), 'Request headers whose values split what is kept, such as accept-language.')),
   },
   {
@@ -320,6 +326,18 @@ function appHeadersSent(route: Route, upstreams: { readonly [name: string]: Upst
         ...Object.values(step.headers ?? {}),
       ];
       for (const header of requestHeadersRead(texts)) found.add(header);
+    }
+  }
+  return [...found];
+}
+
+/** The app's headers that `auth: forward` sends to an upstream on any of a route's steps: users' tokens. */
+function tokensForwarded(route: Route, upstreams: { readonly [name: string]: Upstream }): string[] {
+  const found = new Set<string>();
+  for (const set of stepSets(route)) {
+    for (const step of Object.values(set.steps.steps)) {
+      const auth = upstreams[step.upstream]?.auth;
+      if (auth?.type === 'forward') found.add(auth.header);
     }
   }
   return [...found];
@@ -642,6 +660,15 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
           });
           if (!served) {
             problems.push({ path: [...at, 'routes', index, 'versions'], message: `has no range for defaultVersion ${read.defaultVersion}`, hint: 'add a range that matches it, or change defaultVersion' });
+          }
+        }
+        if (route.cache?.store === 'kv') {
+          for (const header of tokensForwarded(route, read.upstreams)) {
+            problems.push({
+              path: [...at, 'routes', index, 'cache', 'store'],
+              message: `can't be kv: ${header}, a user's token, reaches an upstream`,
+              hint: "a user's answers in KV can be read in the Cloudflare dashboard: keep them in the Cache API, the default",
+            });
           }
         }
         if (route.cache !== undefined) {

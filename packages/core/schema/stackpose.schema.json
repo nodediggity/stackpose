@@ -696,6 +696,13 @@
                   }
                 ]
               },
+              "store": {
+                "description": "Where answers are kept: the Cache API, per data centre, unless kv, shared by all.",
+                "enum": [
+                  "cache",
+                  "kv"
+                ]
+              },
               "vary": {
                 "description": "Request headers whose values split what is kept, such as accept-language.",
                 "type": "array",

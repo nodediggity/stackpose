@@ -31,7 +31,7 @@ test('ttl is from 1s to 1d, and is required', () => {
   assert.deepEqual(problemsOf(config({ cache: { ttl: '999ms' } })), [{ path: at('ttl'), message: 'must be from 1s to 1d' }]);
   assert.deepEqual(problemsOf(config({ cache: { ttl: '25h' } })), [{ path: at('ttl'), message: 'must be from 1s to 1d' }]);
   assert.deepEqual(problemsOf(config({ cache: {} })), [{ path: at('ttl'), message: 'is required' }]);
-  assert.deepEqual(problemsOf(config({ cache: { ttl: '1m', store: 'kv' } })), [{ path: at('store'), message: 'is not a known key', hint: 'did you mean "stale"?' }]);
+  assert.deepEqual(problemsOf(config({ cache: { ttl: '1m', where: 'kv' } })), [{ path: at('where'), message: 'is not a known key', hint: 'expected one of ttl, stale, store, vary' }]);
 });
 
 test('stale is how long an answer past its ttl may still be served while it refreshes, from 1s to 7d', () => {
@@ -101,4 +101,24 @@ test('a versioned route is checked in every version', () => {
   delete (versioned.routes as Record<string, unknown>[])[0]!.steps;
   delete (versioned.routes as Record<string, unknown>[])[0]!.respond;
   assert.deepEqual(problemsOf(versioned), [leak('authorization')]);
+});
+
+test('store says where answers are kept: the Cache API unless it says kv', () => {
+  const kv = validateConfig(config({ cache: { ttl: '1h', store: 'kv' } }));
+  assert.ok(kv.ok, kv.ok ? '' : JSON.stringify(kv.problems));
+  assert.deepEqual(routeOf(kv.config).cache, { ttl: 3_600_000, store: 'kv' });
+  const named = validateConfig(config({ cache: { ttl: '1h', store: 'cache' } }));
+  assert.ok(named.ok);
+  assert.deepEqual(routeOf(named.config).cache, { ttl: 3_600_000, store: 'cache' });
+  assert.deepEqual(problemsOf(config({ cache: { ttl: '1h', store: 'disk' } })), [{ path: at('store'), message: 'must be one of cache, kv' }]);
+});
+
+test("kv can't keep an answer made with a user's forwarded token, since anyone with the account can read KV", () => {
+  const forwarding = { auth: { type: 'forward', header: 'authorization' } };
+  assert.deepEqual(problemsOf(config({ cache: { ttl: '1h', store: 'kv', vary: ['authorization'] } }, forwarding)), [
+    { path: at('store'), message: "can't be kv: authorization, a user's token, reaches an upstream", hint: 'a user\'s answers in KV can be read in the Cloudflare dashboard: keep them in the Cache API, the default' },
+  ]);
+  assert.ok(validateConfig(config({ cache: { ttl: '1h', vary: ['authorization'] } }, forwarding)).ok);
+  const language = config({ steps: { feed: { upstream: 'api', path: '/feed', query: { lang: '${request.headers.accept-language}' } } }, cache: { ttl: '1h', store: 'kv', vary: ['accept-language'] } }, {}, { forwardHeaders: ['accept-language'] });
+  assert.ok(validateConfig(language).ok);
 });
