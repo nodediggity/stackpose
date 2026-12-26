@@ -43,4 +43,40 @@ With `stale`, an answer past its `ttl` is still served for that much longer, at 
 
 `stackpose validate` refuses a cache that could hand one user's answer to another: a cached route must list in `vary` every header from the app that reaches an upstream, through `auth: forward` or a `${request.headers.*}` template. Service credentials (`api-key`, `bearer`, `oauth2-client-credentials`) are the same for every user, so they need no `vary`. A route with a step that writes can't be cached, since a kept answer would skip the write.
 
-Answers are kept in Workers' `caches.default`, which is per data centre. Cloudflare documents it as working on a custom domain; it may keep nothing on `*.workers.dev`, so check for `x-stackpose-cache: hit` on a second request after deploying.
+Answers are kept in Workers' `caches.default` unless a route says [`store: kv`](#keeping-answers-in-kv). The Cache API is per data centre. Cloudflare documents it as working on a custom domain; it may keep nothing on `*.workers.dev`, so check for `x-stackpose-cache: hit` on a second request after deploying.
+
+## Keeping answers in KV
+
+With `store: kv`, a route keeps its answers in a [Workers KV](https://developers.cloudflare.com/kv/) namespace instead of the Cache API. KV is shared by every data centre, so one request's answer serves the whole world, and nothing evicts it before it expires. It suits routes whose answers are long-lived and the same for everyone, such as a catalogue or a config.
+
+```yaml
+routes:
+  - path: /catalogue
+    cache:
+      ttl: 1h
+      stale: 1d
+      store: kv
+```
+
+Create a namespace, and bind it to your Worker as `STACKPOSE_CACHE`:
+
+```sh
+npx wrangler kv namespace create STACKPOSE_CACHE
+```
+
+```toml
+# wrangler.toml
+[[kv_namespaces]]
+binding = "STACKPOSE_CACHE"
+id = "<the id wrangler printed>"
+```
+
+To use another binding name, pass it as `kv` in [`createWorker`'s options](../packages/cloudflare/README.md#options). If the Worker has no KV binding by that name, a route with `store: kv` answers 500 and logs `cache unavailable`, rather than quietly keeping nothing. Previews get none of production's bindings, so give the `[previews]` block a namespace of its own (see [Previews](deploying.md#previews)).
+
+What to know about KV:
+
+- **No user's answers.** Anyone with access to your Cloudflare account can read what's in KV, in the dashboard, until it expires. So `stackpose validate` refuses `store: kv` on a route whose upstream gets the user's token through `auth: forward`. Keep those routes in the Cache API.
+- **Writes cost.** Every miss and every refresh writes once. Cloudflare's free plan allows 1,000 KV writes a day, and KV takes at most one write a second to the same key, so KV suits routes that are read far more often than they change. A short `ttl` on a busy route writes a lot.
+- **Changes travel slowly.** KV is eventually consistent: a new answer can take 60 seconds or more to reach other data centres, which may serve the old one until then.
+- **At least a minute.** KV keeps nothing for less than 60 seconds, so with a shorter `ttl` the entry stays in KV longer, but stackpose still stops using it once its `ttl` (and `stale`) has passed.
+- **Keys and values:** each key is `https://<host>/__stackpose/cache/<hash>`, so no path, query or token is in it, and each value is the answer, with its expiry times in the entry's metadata.
