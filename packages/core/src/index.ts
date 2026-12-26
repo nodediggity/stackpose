@@ -32,6 +32,7 @@ export { routeTable, type RouteMatch, type RouteTable } from './routes.ts';
 export { shape } from './shape.ts';
 export { closest } from './suggest.ts';
 export { defaultTokenLife, requestToken, tokenCache, tokenRenewal, type OAuth2, type Token, type TokenCache, type TokenResult } from './token.ts';
+export { checkToken, importKeys, maxTokenBytes, pickKey, type Claims, type ImportedKey, type KeySource, type TokenCheck, type TokenRefusal, type TokenRules } from './jwt.ts';
 export { coveredBy, inRange, isEmptyRange, parseAppVersion, parseRange, type Range, type RangeRead, type Version } from './semver.ts';
 export { cacheKey, configHash, expiresHeader, staleUntilHeader, type CacheKeyInput, type ResponseCache } from './cache.ts';
 export { openApi, responseSchema, type OpenApiOptions, type OpenApiResult } from './openapi.ts';
