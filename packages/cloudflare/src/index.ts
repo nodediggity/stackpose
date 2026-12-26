@@ -1,4 +1,4 @@
-import { createHandler, formatPath, validateConfig, type Fetch, type HandleContext, type Problem, type RequestMetrics, type ResponseCache } from '@stackpose/core';
+import { createHandler, expiresHeader, formatPath, staleUntilHeader, validateConfig, type Fetch, type HandleContext, type Problem, type RequestMetrics, type ResponseCache } from '@stackpose/core';
 
 export type { RequestMetrics } from '@stackpose/core';
 
@@ -41,7 +41,21 @@ export type WorkerOptions = {
    * keeps answers per data centre, and works on a custom domain; it may do nothing on `*.workers.dev`.
    */
   readonly cache?: ResponseCache | null;
+  /**
+   * The KV binding where routes with `cache.store: kv` keep their answers: `STACKPOSE_CACHE` unless set. Without a KV
+   * binding by that name, such a route answers 500, and the log says `cache unavailable`.
+   */
+  readonly kv?: string;
 };
+
+/** The part of a Workers KV namespace stackpose uses. */
+type KvNamespace = {
+  getWithMetadata(key: string, options: { readonly type: 'text' }): Promise<{ readonly value: string | null; readonly metadata: unknown }>;
+  put(key: string, value: string, options: { readonly expirationTtl: number; readonly metadata: unknown }): Promise<void>;
+};
+
+/** The shortest `expirationTtl` KV accepts, in seconds. stackpose's own expiry, in the metadata, decides when an answer is used. */
+const kvShortestTtl = 60;
 
 /** What the core is handed for each request: the text bindings, and the Worker's own `env` and `ctx` for onMetrics. */
 type WorkerContext = HandleContext & { readonly workerEnv: WorkerEnv; readonly ctx: ExecutionContext | undefined };
@@ -56,6 +70,8 @@ export function createWorker(config: unknown, options: WorkerOptions = {}): Work
   checkOptions(options);
   const { onMetrics } = options;
   const cache = options.cache === undefined ? platformCache() : options.cache;
+  const kvBinding = options.kv ?? 'STACKPOSE_CACHE';
+  const usesKv = result.config.routes.some((route) => route.cache?.store === 'kv');
   const handle = createHandler<WorkerContext>(result.config, {
     // Workers throws "Illegal invocation" when fetch is called as a method of another object, so call it plainly.
     fetch: options.fetch ?? ((url, init) => fetch(url, init)),
@@ -74,6 +90,7 @@ export function createWorker(config: unknown, options: WorkerOptions = {}): Work
         ctx,
         // Called on ctx: Workers throws "Illegal invocation" for a waitUntil taken off it.
         ...(ctx === undefined ? {} : { waitUntil: (promise: Promise<unknown>) => ctx.waitUntil(promise) }),
+        ...(usesKv ? { stores: { kv: kvStore(env[kvBinding]) } } : {}),
       }),
   };
 }
@@ -83,6 +100,39 @@ function platformCache(): ResponseCache | null {
   const found = (globalThis as { caches?: { default?: ResponseCache } }).caches?.default;
   if (found === undefined) return null;
   return { match: (key) => found.match(key), put: (key, response) => found.put(key, response) };
+}
+
+/**
+ * A KV binding as a cache, or `null` when what's bound isn't one. An answer's body is the value, and its expiry times go
+ * in the metadata, so one read gets both. Methods are called on the binding, never taken off it.
+ */
+function kvStore(bound: unknown): ResponseCache | null {
+  if (!isKvNamespace(bound)) return null;
+  return {
+    async match(key) {
+      const { value, metadata } = await bound.getWithMetadata(key, { type: 'text' });
+      if (value === null) return undefined;
+      const times = (typeof metadata === 'object' && metadata !== null ? metadata : {}) as { expires?: unknown; staleUntil?: unknown };
+      const headers = new Headers({ 'content-type': 'application/json; charset=utf-8' });
+      if (typeof times.expires === 'number') headers.set(expiresHeader, String(times.expires));
+      if (typeof times.staleUntil === 'number') headers.set(staleUntilHeader, String(times.staleUntil));
+      return new Response(value, { headers });
+    },
+    async put(key, response) {
+      const metadata: { expires?: number; staleUntil?: number } = {};
+      const expires = Number(response.headers.get(expiresHeader));
+      const staleUntil = response.headers.get(staleUntilHeader);
+      if (Number.isFinite(expires)) metadata.expires = expires;
+      if (staleUntil !== null && Number.isFinite(Number(staleUntil))) metadata.staleUntil = Number(staleUntil);
+      const maxAge = Number(/max-age=(\d+)/.exec(response.headers.get('cache-control') ?? '')?.[1] ?? 0);
+      await bound.put(key, await response.text(), { expirationTtl: Math.max(kvShortestTtl, maxAge), metadata });
+    },
+  };
+}
+
+function isKvNamespace(value: unknown): value is KvNamespace {
+  const kv = value as { getWithMetadata?: unknown; put?: unknown } | null;
+  return typeof value === 'object' && kv !== null && typeof kv.getWithMetadata === 'function' && typeof kv.put === 'function';
 }
 
 /**
@@ -96,7 +146,8 @@ function textBindings(env: WorkerEnv): { readonly [name: string]: string } {
 }
 
 /** Options come from code, not the config, so a mistake in one is a programming error: a `TypeError`, thrown at start. */
-function checkOptions({ healthPath, limits }: WorkerOptions): void {
+function checkOptions({ healthPath, limits, kv }: WorkerOptions): void {
+  if (kv !== undefined && !(typeof kv === 'string' && kv.length > 0)) throw new TypeError('kv must name a KV binding, such as "STACKPOSE_CACHE"');
   if (healthPath !== undefined && healthPath !== null && !(typeof healthPath === 'string' && healthPath.startsWith('/'))) {
     throw new TypeError('healthPath must start with "/", or be null to turn the health check off');
   }
