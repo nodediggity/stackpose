@@ -164,6 +164,34 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
   type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; version?: string | null; cache?: 'hit' | 'miss' | 'stale'; health?: true; routeFailed?: true; thrown?: string };
   const wallClock = options.wallClock ?? Date.now;
   let hashed: Promise<string> | undefined;
+  /** The headers `forward` auth sends on, as the app sent them. */
+  const credentialsOf = (request: Request): Record<string, string> => {
+    const credentials: Record<string, string> = {};
+    for (const name of authForwarded) {
+      const value = request.headers.get(name);
+      if (value !== null) credentials[name] = value;
+    }
+    return credentials;
+  };
+  const { upstreamBytes, totalUpstreamBytes } = options.limits ?? {};
+  const runOptions = {
+    ...options,
+    tokens,
+    ...(upstreamBytes === undefined ? {} : { upstreamBytes }),
+    ...(totalUpstreamBytes === undefined ? {} : { totalUpstreamBytes }),
+  };
+  // The keys of stale answers being refreshed in this isolate, so each is refreshed by one request at a time.
+  const refreshing = new Set<string>();
+  /**
+   * Runs a route again for a stale answer, after its response, and keeps what it gives if it's whole. It never reads the
+   * app's signal: the app has its answer and may have hung up. The route's own timeout still bounds it.
+   */
+  const refresh = async (request: Request, params: { readonly [name: string]: string }, route: RunnableRoute, env: HandleContext['env'], cache: ResponseCache, key: string, caching: RouteCache): Promise<void> => {
+    const read = await readRequest(request, params, forwarded, options.limits?.requestBytes);
+    if (!read.ok) return;
+    const run = await runRoute(config, route, { request: read.value, env, credentials: credentialsOf(request) }, runOptions);
+    if (run.ok && run.partial.length === 0) await cache.put(key, toKeep(JSON.stringify(run.value), caching, wallClock()));
+  };
   const answer = async (request: Request, env: HandleContext['env'], seen: Seen, began: number, keep: (promise: Promise<unknown>) => void): Promise<Response> => {
     const fail = (status: number, failure: Parameters<typeof errorResponse>[1], headers?: { readonly [name: string]: string }) => {
       seen.code = failure.error.code;
@@ -226,6 +254,11 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
       const state = kept === undefined ? 'miss' : Number(kept.headers.get(expiresHeader)) > now ? 'hit' : Number(kept.headers.get(staleUntilHeader)) > now ? 'stale' : 'miss';
       if (kept !== undefined && state !== 'miss') {
         seen.cache = state;
+        if (state === 'stale' && !refreshing.has(key)) {
+          const refreshed = key;
+          refreshing.add(refreshed);
+          keep(refresh(request, found.params, route, env, cache, refreshed, caching).catch(ignore).finally(() => refreshing.delete(refreshed)));
+        }
         const shown = options.serverTiming === false ? {} : { 'server-timing': `cache;desc=${state}, total;dur=${Math.round(clock.now() - began)}` };
         return new Response(await kept.text(), { status: 200, headers: { 'content-type': jsonType, 'cache-control': 'no-store', 'x-stackpose-cache': state, ...shown } });
       }
@@ -236,19 +269,7 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     const read = await whileWanted(request.signal, readRequest(request, found.params, forwarded, options.limits?.requestBytes));
     if (read === undefined) return fail(failureStatus.cancelled, cancelled, timing([]));
     if (!read.ok) return fail(read.error.code === 'request_too_large' ? 413 : 400, read, timing([]));
-    const credentials: Record<string, string> = {};
-    for (const name of authForwarded) {
-      const value = request.headers.get(name);
-      if (value !== null) credentials[name] = value;
-    }
-    const { upstreamBytes, totalUpstreamBytes } = options.limits ?? {};
-    const run = await runRoute(config, route, { request: read.value, env, credentials }, {
-      ...options,
-      tokens,
-      signal: request.signal,
-      ...(upstreamBytes === undefined ? {} : { upstreamBytes }),
-      ...(totalUpstreamBytes === undefined ? {} : { totalUpstreamBytes }),
-    });
+    const run = await runRoute(config, route, { request: read.value, env, credentials: credentialsOf(request) }, { ...runOptions, signal: request.signal });
     seen.steps = run.steps;
     if (!run.ok && run.failure.step === undefined) seen.routeFailed = true;
     if (!run.ok) return fail(failureStatus[run.failure.error.code], run.failure, { ...timing(run.steps), ...missed });

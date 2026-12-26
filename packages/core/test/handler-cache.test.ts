@@ -17,7 +17,7 @@ function memoryCache(): ResponseCache & { readonly kept: Map<string, { readonly 
   };
 }
 
-type Answer = (path: string) => Response;
+type Answer = (path: string) => Response | Promise<Response>;
 
 function setup(route: Record<string, unknown> = {}, answer: Answer = () => Response.json({ name: 'Ada' }), top: Record<string, unknown> = {}) {
   const result = validateConfig({
@@ -44,8 +44,8 @@ function setup(route: Record<string, unknown> = {}, answer: Answer = () => Respo
       return answer(pathname);
     },
   });
-  const request = async (path = '/users/1', headers: Record<string, string> = {}, method = 'GET') => {
-    const response = await handle(new Request(`https://bff.example.com${path}`, { headers, method }), { env: {}, waitUntil: (promise) => void pending.push(promise) });
+  const request = async (path = '/users/1', headers: Record<string, string> = {}, method = 'GET', signal?: AbortSignal) => {
+    const response = await handle(new Request(`https://bff.example.com${path}`, { headers, method, ...(signal === undefined ? {} : { signal }) }), { env: {}, waitUntil: (promise) => void pending.push(promise) });
     await Promise.all(pending.splice(0));
     return response;
   };
@@ -281,7 +281,6 @@ test('with stale, an answer past its ttl is still served, marked stale, until tt
   assert.deepEqual(await stale.json(), { name: 'Ada' });
   assert.equal(reports.at(-1)?.cache, 'stale');
   assert.deepEqual(reports.at(-1)?.steps, []);
-  assert.equal(calls.length, 1);
 });
 
 test('an answer past ttl + stale is missed', async () => {
@@ -302,4 +301,94 @@ test('an answer kept without a stale time, as by 1.3, is never served stale', as
   }
   later(60_000);
   assert.equal((await request()).headers.get('x-stackpose-cache'), 'miss');
+});
+
+/** An upstream whose answer can be changed, and held back until released. */
+function changing() {
+  let name = 'Ada';
+  let status = 200;
+  let gate: Promise<void> = Promise.resolve();
+  let release = () => {};
+  return {
+    answer: async () => {
+      const [sent, code] = [name, status];
+      await gate;
+      return code === 200 ? Response.json({ name: sent }) : new Response('down', { status: code });
+    },
+    rename: (next: string) => void (name = next),
+    fail: (code: number) => void (status = code),
+    hold: () => void (gate = new Promise((resolve) => (release = resolve))),
+    release: () => release(),
+  };
+}
+
+test('a stale answer is refreshed after the response, and the next request is a hit with the fresh answer', async () => {
+  const upstream = changing();
+  const { request, calls, later } = setup({ cache: { ttl: '60s', stale: '1h' } }, upstream.answer);
+  await request();
+  upstream.rename('Grace');
+  later(60_000);
+  const stale = await request();
+  assert.deepEqual(await stale.json(), { name: 'Ada' });
+  assert.equal(calls.length, 2);
+  const next = await request();
+  assert.equal(next.headers.get('x-stackpose-cache'), 'hit');
+  assert.deepEqual(await next.json(), { name: 'Grace' });
+  assert.equal(calls.length, 2);
+});
+
+test('only one refresh of a key runs at a time; once it settles, a later stale answer refreshes again', async () => {
+  const upstream = changing();
+  const { request, calls, later } = setup({ cache: { ttl: '60s', stale: '1h' } }, upstream.answer);
+  await request();
+  later(60_000);
+  upstream.hold();
+  const first = request();
+  const second = request();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  upstream.release();
+  const answers = await Promise.all([first, second]);
+  assert.deepEqual(answers.map((each) => each.headers.get('x-stackpose-cache')), ['stale', 'stale']);
+  assert.equal(calls.length, 2);
+  later(60_000);
+  assert.equal((await request()).headers.get('x-stackpose-cache'), 'stale');
+  assert.equal(calls.length, 3);
+});
+
+test('a refresh that fails, or answers in part, keeps the old answer, and the next stale request tries again', async () => {
+  const upstream = changing();
+  const { request, calls, later } = setup({ cache: { ttl: '60s', stale: '1h' } }, upstream.answer);
+  await request();
+  later(60_000);
+  upstream.fail(503);
+  upstream.rename('Grace');
+  assert.equal((await request()).headers.get('x-stackpose-cache'), 'stale');
+  const again = await request();
+  assert.equal(again.headers.get('x-stackpose-cache'), 'stale');
+  assert.deepEqual(await again.json(), { name: 'Ada' });
+  assert.equal(calls.length, 3);
+
+  const partial = setup(
+    { steps: { user: { upstream: 'api', path: '/users/${request.params.id}' }, posts: { upstream: 'api', path: '/posts', onError: 'partial' } }, respond: { name: '$user.name', posts: '$posts' }, cache: { ttl: '60s', stale: '1h' } },
+    (path) => (path === '/posts' && partial.calls.length > 2 ? new Response('down', { status: 503 }) : Response.json({ name: 'Ada' })),
+  );
+  await partial.request();
+  partial.later(60_000);
+  await partial.request();
+  assert.equal(partial.calls.length, 4);
+  const kept = await partial.request();
+  assert.equal(kept.headers.get('x-stackpose-cache'), 'stale');
+  assert.deepEqual(await kept.json(), { name: 'Ada', posts: { name: 'Ada' } });
+});
+
+test("a refresh runs even when the app has hung up, since it never reads the app's signal", async () => {
+  const upstream = changing();
+  const { request, later } = setup({ cache: { ttl: '60s', stale: '1h' } }, upstream.answer);
+  await request();
+  upstream.rename('Grace');
+  later(60_000);
+  const gone = new AbortController();
+  gone.abort();
+  assert.equal((await request('/users/1', {}, 'GET', gone.signal)).headers.get('x-stackpose-cache'), 'stale');
+  assert.deepEqual(await (await request()).json(), { name: 'Grace' });
 });
