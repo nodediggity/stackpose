@@ -136,6 +136,57 @@ test('forwarded auth is a security scheme on the routes that call its upstream',
   assert.equal(JSON.stringify(doc).includes('TOKEN'), false);
 });
 
+const tokens = { issuer: 'https://auth.example.com/', audience: 'my-app', jwks: 'https://auth.example.com/.well-known/jwks.json' };
+
+test("with tokens, the app's token is the document's security, routes say where they differ, and a route that checks lists a 401", () => {
+  const doc = documentOf({
+    tokens,
+    routes: [
+      { path: '/me', steps: { me }, respond: 'x' },
+      { path: '/feed', token: 'optional', steps: { me }, respond: 'x' },
+      { path: '/open', token: 'none', steps: { me }, respond: 'x' },
+    ],
+  });
+  assert.deepEqual(doc.components.securitySchemes, { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } });
+  assert.deepEqual(doc.security, [{ bearerAuth: [] }]);
+  assert.equal(doc.paths['/me'].get.security, undefined);
+  assert.deepEqual(doc.paths['/feed'].get.security, [{ bearerAuth: [] }, {}]);
+  assert.deepEqual(doc.paths['/open'].get.security, []);
+  assert.deepEqual(doc.paths['/me'].get.responses['401'], { $ref: '#/components/responses/InvalidToken' });
+  assert.deepEqual(doc.paths['/feed'].get.responses['401'], { $ref: '#/components/responses/InvalidToken' });
+  assert.equal(doc.paths['/open'].get.responses['401'], undefined);
+  assert.equal(doc.components.responses.InvalidToken.content['application/json'].schema.$ref, '#/components/schemas/Error');
+  assert.equal(JSON.stringify(doc).includes('jwks'), false);
+});
+
+test('without tokens, the document has no security of its own and no 401', () => {
+  const doc = documentOf({ routes: [{ path: '/me', steps: { me }, respond: 'x' }] });
+  assert.equal(doc.security, undefined);
+  assert.equal(doc.components.responses.InvalidToken, undefined);
+  assert.equal(doc.paths['/me'].get.responses['401'], undefined);
+});
+
+test("a token in another header is described as that header, and forwarding the same header isn't listed twice", () => {
+  const custom = documentOf({ tokens: { ...tokens, header: 'x-token' }, routes: [{ path: '/me', steps: { me }, respond: 'x' }] });
+  assert.deepEqual(custom.components.securitySchemes.bearerAuth, { type: 'apiKey', in: 'header', name: 'x-token', description: 'Bearer, followed by the token' });
+  const forwarded = documentOf({
+    tokens,
+    upstreams: {
+      api: { baseUrl: 'https://api.example.com', auth: { type: 'forward', header: 'authorization' } },
+      shop: { baseUrl: 'https://shop.example.com', auth: { type: 'forward', header: 'x-session' } },
+    },
+    routes: [
+      { path: '/me', steps: { me }, respond: 'x' },
+      { path: '/cart', token: 'optional', steps: { cart: { upstream: 'shop', path: '/cart' } }, respond: 'x' },
+      { path: '/open', token: 'none', steps: { cart: { upstream: 'shop', path: '/cart' } }, respond: 'x' },
+    ],
+  });
+  assert.deepEqual(Object.keys(forwarded.components.securitySchemes), ['bearerAuth', 'x-session']);
+  assert.equal(forwarded.paths['/me'].get.security, undefined);
+  assert.deepEqual(forwarded.paths['/cart'].get.security, [{ bearerAuth: [], 'x-session': [] }, { 'x-session': [] }]);
+  assert.deepEqual(forwarded.paths['/open'].get.security, [{ 'x-session': [] }]);
+});
+
 const versioned = {
   versionHeader: 'x-build',
   routes: [
