@@ -52,9 +52,10 @@ export type RequestMetrics = {
   readonly version?: string | null;
   /**
    * For a route with `cache`, when a cache was given: whether the answer was kept from before (`hit`), kept but past its
-   * ttl and within `stale` (`stale`), or not kept (`miss`).
+   * ttl and within `stale` (`stale`), or not kept (`miss`). `refresh` reports the run that refreshes a stale answer,
+   * after its response: its status is the one the route would have answered.
    */
-  readonly cache?: 'hit' | 'miss' | 'stale';
+  readonly cache?: 'hit' | 'miss' | 'stale' | 'refresh';
   readonly steps: readonly StepReport[];
 };
 
@@ -161,8 +162,10 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     config.routes.flatMap((route) => (route.cache === undefined ? [] : [[route, [...new Set(stepSets(route).flatMap((set) => requestQueryRead(set.steps)))]] as const])),
   );
   /** What answering a request found out, for its metrics. */
-  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; version?: string | null; cache?: 'hit' | 'miss' | 'stale'; health?: true; routeFailed?: true; thrown?: string };
+  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; version?: string | null; cache?: 'hit' | 'miss' | 'stale' | 'refresh'; health?: true; routeFailed?: true; thrown?: string };
   const wallClock = options.wallClock ?? Date.now;
+  /** Reports a refresh, after the response, with the request's context. */
+  type Told = (seen: Seen, status: number, began: number) => void;
   let hashed: Promise<string> | undefined;
   /** The headers `forward` auth sends on, as the app sent them. */
   const credentialsOf = (request: Request): Record<string, string> => {
@@ -186,13 +189,28 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
    * Runs a route again for a stale answer, after its response, and keeps what it gives if it's whole. It never reads the
    * app's signal: the app has its answer and may have hung up. The route's own timeout still bounds it.
    */
-  const refresh = async (request: Request, params: { readonly [name: string]: string }, route: RunnableRoute, env: HandleContext['env'], cache: ResponseCache, key: string, caching: RouteCache): Promise<void> => {
+  const refresh = async (
+    request: Request,
+    params: { readonly [name: string]: string },
+    route: RunnableRoute,
+    env: HandleContext['env'],
+    stored: { readonly cache: ResponseCache; readonly key: string; readonly caching: RouteCache },
+    told: Told,
+    seen: Seen,
+  ): Promise<void> => {
+    const began = clock.now();
     const read = await readRequest(request, params, forwarded, options.limits?.requestBytes);
     if (!read.ok) return;
     const run = await runRoute(config, route, { request: read.value, env, credentials: credentialsOf(request) }, runOptions);
-    if (run.ok && run.partial.length === 0) await cache.put(key, toKeep(JSON.stringify(run.value), caching, wallClock()));
+    seen.steps = run.steps;
+    if (run.ok && run.partial.length === 0) await stored.cache.put(stored.key, toKeep(JSON.stringify(run.value), stored.caching, wallClock())).catch(ignore);
+    if (!run.ok) {
+      seen.code = run.failure.error.code;
+      if (run.failure.step === undefined) seen.routeFailed = true;
+    }
+    told(seen, run.ok ? 200 : failureStatus[run.failure.error.code], began);
   };
-  const answer = async (request: Request, env: HandleContext['env'], seen: Seen, began: number, keep: (promise: Promise<unknown>) => void): Promise<Response> => {
+  const answer = async (request: Request, env: HandleContext['env'], seen: Seen, began: number, keep: (promise: Promise<unknown>) => void, told: Told): Promise<Response> => {
     const fail = (status: number, failure: Parameters<typeof errorResponse>[1], headers?: { readonly [name: string]: string }) => {
       seen.code = failure.error.code;
       return errorResponse(status, failure, headers);
@@ -257,7 +275,8 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
         if (state === 'stale' && !refreshing.has(key)) {
           const refreshed = key;
           refreshing.add(refreshed);
-          keep(refresh(request, found.params, route, env, cache, refreshed, caching).catch(ignore).finally(() => refreshing.delete(refreshed)));
+          const again: Seen = { route: seen.route, steps: [], cache: 'refresh', ...(seen.version === undefined ? {} : { version: seen.version }) };
+          keep(refresh(request, found.params, route, env, { cache, key: refreshed, caching }, told, again).catch(ignore).finally(() => refreshing.delete(refreshed)));
         }
         const shown = options.serverTiming === false ? {} : { 'server-timing': `cache;desc=${state}, total;dur=${Math.round(clock.now() - began)}` };
         return new Response(await kept.text(), { status: 200, headers: { 'content-type': jsonType, 'cache-control': 'no-store', 'x-stackpose-cache': state, ...shown } });
@@ -286,26 +305,14 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     const body = isMap ? { ...run.value, _errors: run.partial } : run.value;
     return new Response(JSON.stringify(body), { status: 200, headers });
   };
-  return async (request, context) => {
-    const { env } = context;
-    const began = clock.now();
-    const seen: Seen = { route: null, steps: [] };
-    let response: Response;
-    try {
-      // Work that finishes after the response, such as keeping it in the cache. Without waitUntil, it still runs.
-      response = await answer(request, env, seen, began, (promise) => context.waitUntil?.(promise));
-    } catch (error) {
-      // A bug in stackpose. Its message could hold values from the request, so only its name is kept.
-      seen.code = 'internal';
-      seen.thrown = error instanceof Error ? error.name : typeof error;
-      response = errorResponse(500, { error: { code: 'internal', message: 'stackpose hit an unexpected error' } });
-    }
+  /** Reports what a request, or a refresh after one, did: to onMetrics, and each failure to the log. */
+  const tell = (method: string, seen: Seen, answered: number, began: number, context: Context): void => {
     if (options.onMetrics !== undefined && seen.health === undefined) {
       const { route, steps, code } = seen;
       const report: RequestMetrics = Object.freeze({
         route,
-        method: request.method,
-        status: response.status,
+        method,
+        status: answered,
         durationMs: clock.now() - began,
         ...(code === undefined ? {} : { code }),
         ...(seen.version === undefined ? {} : { version: seen.version }),
@@ -325,13 +332,13 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     }
     if (log !== null && seen.code !== 'cancelled') {
       const { route } = seen;
-      const { method } = request;
       // JSON leaves out a status that is undefined.
+      const marked = seen.cache === 'refresh' ? { refresh: true } : {};
       const lines: Record<string, unknown>[] = seen.steps.flatMap(({ step, code, status, attempts, durationMs, outcome }) =>
-        outcome === 'failed' ? [{ msg: 'step failed', route, method, step, code, status, attempts, durationMs }] : [],
+        outcome === 'failed' ? [{ msg: 'step failed', route, method, step, code, status, attempts, durationMs, ...marked }] : [],
       );
       if (seen.thrown !== undefined) lines.push({ msg: 'internal error', method, error: seen.thrown });
-      if (seen.routeFailed) lines.push({ msg: 'route failed', route, method, code: seen.code, durationMs: clock.now() - began });
+      if (seen.routeFailed) lines.push({ msg: 'route failed', route, method, code: seen.code, durationMs: clock.now() - began, ...marked });
       for (const line of lines) {
         try {
           log(JSON.stringify(line));
@@ -340,6 +347,22 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
         }
       }
     }
+  };
+  return async (request, context) => {
+    const { env } = context;
+    const began = clock.now();
+    const seen: Seen = { route: null, steps: [] };
+    let response: Response;
+    try {
+      // Work that finishes after the response, such as keeping it in the cache. Without waitUntil, it still runs.
+      response = await answer(request, env, seen, began, (promise) => context.waitUntil?.(promise), (again, status, from) => tell(request.method, again, status, from, context));
+    } catch (error) {
+      // A bug in stackpose. Its message could hold values from the request, so only its name is kept.
+      seen.code = 'internal';
+      seen.thrown = error instanceof Error ? error.name : typeof error;
+      response = errorResponse(500, { error: { code: 'internal', message: 'stackpose hit an unexpected error' } });
+    }
+    tell(request.method, seen, response.status, began, context);
     // A cache in front must keep each app version's answer apart.
     if (seen.version !== undefined) response.headers.set('vary', versionHeader);
     return request.method === 'HEAD' ? withoutBody(response) : response;

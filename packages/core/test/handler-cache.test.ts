@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createHandler, validateConfig, type RequestMetrics, type ResponseCache } from '@stackpose/core';
+import { createHandler, validateConfig, type HandlerOptions, type RequestMetrics, type ResponseCache } from '@stackpose/core';
 
 /** A cache that keeps responses in memory, as their body and headers, handing out a new response for each match. */
 function memoryCache(): ResponseCache & { readonly kept: Map<string, { readonly body: string; readonly headers: Headers }> } {
@@ -19,7 +19,7 @@ function memoryCache(): ResponseCache & { readonly kept: Map<string, { readonly 
 
 type Answer = (path: string) => Response | Promise<Response>;
 
-function setup(route: Record<string, unknown> = {}, answer: Answer = () => Response.json({ name: 'Ada' }), top: Record<string, unknown> = {}) {
+function setup(route: Record<string, unknown> = {}, answer: Answer = () => Response.json({ name: 'Ada' }), top: Record<string, unknown> = {}, more: Partial<HandlerOptions> = {}) {
   const result = validateConfig({
     version: 1,
     upstreams: { api: { baseUrl: 'https://api.example.com' } },
@@ -43,6 +43,7 @@ function setup(route: Record<string, unknown> = {}, answer: Answer = () => Respo
       calls.push(pathname);
       return answer(pathname);
     },
+    ...more,
   });
   const request = async (path = '/users/1', headers: Record<string, string> = {}, method = 'GET', signal?: AbortSignal) => {
     const response = await handle(new Request(`https://bff.example.com${path}`, { headers, method, ...(signal === undefined ? {} : { signal }) }), { env: {}, waitUntil: (promise) => void pending.push(promise) });
@@ -279,8 +280,8 @@ test('with stale, an answer past its ttl is still served, marked stale, until tt
   assert.equal(stale.headers.get('content-type'), 'application/json; charset=utf-8');
   assert.match(stale.headers.get('server-timing') ?? '', /^cache;desc=stale, total;dur=\d+$/);
   assert.deepEqual(await stale.json(), { name: 'Ada' });
-  assert.equal(reports.at(-1)?.cache, 'stale');
-  assert.deepEqual(reports.at(-1)?.steps, []);
+  assert.equal(reports[1]?.cache, 'stale');
+  assert.deepEqual(reports[1]?.steps, []);
 });
 
 test('an answer past ttl + stale is missed', async () => {
@@ -391,4 +392,43 @@ test("a refresh runs even when the app has hung up, since it never reads the app
   gone.abort();
   assert.equal((await request('/users/1', {}, 'GET', gone.signal)).headers.get('x-stackpose-cache'), 'stale');
   assert.deepEqual(await (await request()).json(), { name: 'Grace' });
+});
+
+test('a refresh is reported to onMetrics once, as cache: refresh, with its steps and the status it would have answered', async () => {
+  const upstream = changing();
+  const { request, reports, later } = setup({ cache: { ttl: '60s', stale: '1h' } }, upstream.answer);
+  await request();
+  later(60_000);
+  await request();
+  assert.deepEqual(reports.map((each) => each.cache), ['miss', 'stale', 'refresh']);
+  const [, , refreshed] = reports;
+  assert.equal(refreshed?.route, '/users/:id');
+  assert.equal(refreshed?.method, 'GET');
+  assert.equal(refreshed?.status, 200);
+  assert.equal(refreshed?.code, undefined);
+  assert.deepEqual(refreshed?.steps.map((each) => each.step), ['user']);
+
+  upstream.fail(503);
+  later(60_000);
+  await request();
+  const failed = reports.at(-1);
+  assert.equal(failed?.cache, 'refresh');
+  assert.equal(failed?.status, 502);
+  assert.equal(failed?.code, 'upstream_status');
+});
+
+test("a refresh's failed steps are logged as a request's are, marked as a refresh", async () => {
+  const upstream = changing();
+  const lines: unknown[] = [];
+  const { request, later } = setup({ cache: { ttl: '60s', stale: '1h' } }, upstream.answer, {}, { log: (line) => void lines.push(JSON.parse(line)) });
+  await request();
+  later(60_000);
+  upstream.fail(500);
+  await request();
+  const timed = lines as { durationMs?: unknown }[];
+  assert.ok(timed.every((line) => typeof line.durationMs === 'number'));
+  assert.deepEqual(
+    timed.map(({ durationMs: _, ...rest }) => rest),
+    [{ msg: 'step failed', route: '/users/:id', method: 'GET', step: 'user', code: 'upstream_status', status: 500, attempts: 1, refresh: true }],
+  );
 });
