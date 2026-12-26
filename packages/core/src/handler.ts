@@ -1,7 +1,9 @@
 import { cacheKey, configHash, expiresHeader, staleUntilHeader, type ResponseCache } from './cache.ts';
 import { stepSets, type CacheStore, type Config, type Route, type RouteCache } from './config.ts';
-import { readRequest } from './incoming.ts';
-import { requestQueryRead } from './references.ts';
+import { readRequest, type IncomingRequest } from './incoming.ts';
+import { requestClaimsRead, requestQueryRead } from './references.ts';
+import { checkToken, tokenAlgorithms, type Claims, type TokenRefusal } from './jwt.ts';
+import { keySet } from './jwks.ts';
 import { routeTable } from './routes.ts';
 import { tokenCache } from './token.ts';
 import { failureStatus } from './response.ts';
@@ -91,6 +93,22 @@ function errorResponse(
   return new Response(JSON.stringify({ error: body }), { status, headers: { 'content-type': jsonType, 'cache-control': 'no-store', ...headers } });
 }
 
+/** What a request without a valid token is answered, whatever the reason, so the answer says nothing about the token. */
+const invalidToken = { error: { code: 'invalid_token', message: "the request's token isn't valid" } } as const;
+
+/** Clock difference allowed for a token's times unless `tokens.leeway` says: a minute. */
+const defaultLeeway = 60_000;
+
+function withClaims(request: IncomingRequest, claims: Claims | undefined): IncomingRequest {
+  return claims === undefined ? request : { ...request, claims };
+}
+
+/** The claims a cached route reads, with the values this request's token gives them, for its cache key. */
+function claimsKey(names: readonly string[] | undefined, claims: Claims | undefined): { readonly claims?: { readonly [name: string]: unknown } } {
+  if (names === undefined || names.length === 0) return {};
+  return { claims: Object.fromEntries(names.map((name) => [name, claims !== undefined && Object.hasOwn(claims, name) ? claims[name] : null])) };
+}
+
 /** What a bug in stackpose, or a platform set up wrongly, answers: nothing about either. */
 const internalError = { error: { code: 'internal', message: 'stackpose hit an unexpected error' } } as const;
 
@@ -170,11 +188,33 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     config.routes.flatMap((route) => (route.cache === undefined ? [] : [[route, [...new Set(stepSets(route).flatMap((set) => requestQueryRead(set.steps)))]] as const])),
   );
   /** What answering a request found out, for its metrics. */
-  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; version?: string | null; cache?: 'hit' | 'miss' | 'stale' | 'refresh'; health?: true; routeFailed?: true; thrown?: string; unavailable?: CacheStore };
+  type Seen = { route: string | null; steps: readonly StepReport[]; code?: string; version?: string | null; cache?: 'hit' | 'miss' | 'stale' | 'refresh'; health?: true; routeFailed?: true; thrown?: string; unavailable?: CacheStore; refused?: TokenRefusal; keysUnavailable?: true };
   const wallClock = options.wallClock ?? Date.now;
   /** Reports a refresh, after the response, with the request's context. */
   type Told = (seen: Seen, status: number, began: number) => void;
   let hashed: Promise<string> | undefined;
+  const tokenRules = config.tokens;
+  // The issuer's keys, fetched when a token first needs them and kept for the handler's life: on Workers, the isolate's.
+  const keys = tokenRules === undefined ? undefined : keySet({ url: tokenRules.jwks, algorithms: tokenRules.algorithms ?? tokenAlgorithms, fetch: options.fetch, clock, ...(options.limits?.upstreamBytes === undefined ? {} : { maxBytes: options.limits.upstreamBytes }) });
+  // The claims each cached route reads, in any of its versions: each user's answer is kept apart by their values.
+  const claimsRead = new Map<Route, readonly string[]>(
+    config.routes.flatMap((route) => (route.cache === undefined ? [] : [[route, [...new Set(stepSets(route).flatMap((set) => requestClaimsRead(set.steps)))]] as const])),
+  );
+  /**
+   * Checks the app's token for a route that asks for one: its claims; `undefined` when an optional token wasn't sent;
+   * or why the request can't go on.
+   */
+  const tokenOf = async (request: Request, route: Route): Promise<{ readonly ok: true; readonly claims?: Claims } | { readonly ok: false; readonly reason: TokenRefusal | 'keys_unavailable' }> => {
+    if (tokenRules === undefined || keys === undefined) return { ok: true };
+    const wanted = route.token ?? 'required';
+    if (wanted === 'none') return { ok: true };
+    const sent = request.headers.get(tokenRules.header ?? 'authorization');
+    if (sent === null) return wanted === 'optional' ? { ok: true } : { ok: false, reason: 'missing' };
+    const token = /^bearer +([^\s]+) *$/i.exec(sent)?.[1];
+    if (token === undefined) return { ok: false, reason: 'malformed' };
+    const checked = await checkToken(token, keys, { issuer: tokenRules.issuer, audience: tokenRules.audience, algorithms: tokenRules.algorithms ?? tokenAlgorithms, leeway: tokenRules.leeway ?? defaultLeeway, now: wallClock() });
+    return checked.ok ? { ok: true, claims: checked.claims } : { ok: false, reason: checked.reason };
+  };
   /** The headers `forward` auth sends on, as the app sent them. */
   const credentialsOf = (request: Request): Record<string, string> => {
     const credentials: Record<string, string> = {};
@@ -199,6 +239,7 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
    */
   const refresh = async (
     request: Request,
+    claims: Claims | undefined,
     params: { readonly [name: string]: string },
     route: RunnableRoute,
     env: HandleContext['env'],
@@ -209,7 +250,7 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     const began = clock.now();
     const read = await readRequest(request, params, forwarded, options.limits?.requestBytes);
     if (!read.ok) return;
-    const run = await runRoute(config, route, { request: read.value, env, credentials: credentialsOf(request) }, runOptions);
+    const run = await runRoute(config, route, { request: withClaims(read.value, claims), env, credentials: credentialsOf(request) }, runOptions);
     seen.steps = run.steps;
     if (run.ok && run.partial.length === 0) await stored.cache.put(stored.key, toKeep(JSON.stringify(run.value), stored.caching, wallClock())).catch(ignore);
     if (!run.ok) {
@@ -237,6 +278,19 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     }
     if (found.kind === 'invalid_path') return fail(400, { error: { code: 'invalid_request', message: "the path isn't valid percent-encoding" } });
     seen.route = found.route.path;
+    // Before the version, the cache and any step: nothing runs, or comes from the cache, for a request without a valid token.
+    const checks = tokenRules !== undefined && (found.route.token ?? 'required') !== 'none';
+    const token = checks ? await whileWanted(request.signal, tokenOf(request, found.route)) : { ok: true as const };
+    if (token === undefined) return fail(failureStatus.cancelled, cancelled);
+    if (!token.ok) {
+      if (token.reason === 'keys_unavailable') {
+        seen.keysUnavailable = true;
+        return fail(503, { error: { code: 'token_keys_unavailable', message: "the request's token can't be checked right now" } });
+      }
+      seen.refused = token.reason;
+      return fail(401, invalidToken, { 'www-authenticate': 'Bearer' });
+    }
+    const { claims } = token;
     let route: RunnableRoute;
     const versions = ranges.get(found.route);
     if (versions === undefined) {
@@ -280,6 +334,7 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
         headers: request.headers,
         vary: caching.vary ?? [],
         ...(seen.version === undefined || seen.version === null ? {} : { range: seen.version }),
+        ...claimsKey(claimsRead.get(found.route), claims),
       });
       seen.cache = 'miss';
       const kept = await cache.match(key).catch(ignore);
@@ -291,7 +346,7 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
           const refreshed = key;
           refreshing.add(refreshed);
           const again: Seen = { route: seen.route, steps: [], cache: 'refresh', ...(seen.version === undefined ? {} : { version: seen.version }) };
-          keep(refresh(request, found.params, route, env, { cache, key: refreshed, caching }, told, again).catch(ignore).finally(() => refreshing.delete(refreshed)));
+          keep(refresh(request, claims, found.params, route, env, { cache, key: refreshed, caching }, told, again).catch(ignore).finally(() => refreshing.delete(refreshed)));
         }
         const shown = options.serverTiming === false ? {} : { 'server-timing': `cache;desc=${state}, total;dur=${Math.round(clock.now() - began)}` };
         return new Response(await kept.text(), { status: 200, headers: { 'content-type': jsonType, 'cache-control': 'no-store', 'x-stackpose-cache': state, ...shown } });
@@ -303,7 +358,7 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
     const read = await whileWanted(request.signal, readRequest(request, found.params, forwarded, options.limits?.requestBytes));
     if (read === undefined) return fail(failureStatus.cancelled, cancelled, timing([]));
     if (!read.ok) return fail(read.error.code === 'request_too_large' ? 413 : 400, read, timing([]));
-    const run = await runRoute(config, route, { request: read.value, env, credentials: credentialsOf(request) }, { ...runOptions, signal: request.signal });
+    const run = await runRoute(config, route, { request: withClaims(read.value, claims), env, credentials: credentialsOf(request) }, { ...runOptions, signal: request.signal });
     seen.steps = run.steps;
     if (!run.ok && run.failure.step === undefined) seen.routeFailed = true;
     if (!run.ok) return fail(failureStatus[run.failure.error.code], run.failure, { ...timing(run.steps), ...missed });
@@ -354,6 +409,9 @@ export function createHandler<Context extends HandleContext = HandleContext>(con
       );
       if (seen.thrown !== undefined) lines.push({ msg: 'internal error', method, error: seen.thrown });
       if (seen.unavailable !== undefined) lines.push({ msg: 'cache unavailable', route, method, store: seen.unavailable });
+      // The reason only: never the token, its claims or the keys.
+      if (seen.refused !== undefined) lines.push({ msg: 'token refused', route, method, reason: seen.refused });
+      if (seen.keysUnavailable) lines.push({ msg: 'token keys unavailable', route, method });
       if (seen.routeFailed) lines.push({ msg: 'route failed', route, method, code: seen.code, durationMs: clock.now() - began, ...marked });
       for (const line of lines) {
         try {

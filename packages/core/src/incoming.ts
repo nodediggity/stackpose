@@ -7,6 +7,8 @@ export type IncomingRequest = {
   readonly query: { readonly [name: string]: string };
   readonly headers: { readonly [name: string]: string };
   readonly body?: unknown;
+  /** The claims of the app's token, once checked, on a route that checks one. */
+  readonly claims?: { readonly [name: string]: unknown };
 };
 
 export type IncomingRead =
