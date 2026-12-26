@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createHandler, validateConfig, type HandlerOptions, type RequestMetrics, type ResponseCache } from '@stackpose/core';
+import { createHandler, validateConfig, type HandleContext, type HandlerOptions, type RequestMetrics, type ResponseCache } from '@stackpose/core';
 
 /** A cache that keeps responses in memory, as their body and headers, handing out a new response for each match. */
 function memoryCache(): ResponseCache & { readonly kept: Map<string, { readonly body: string; readonly headers: Headers }> } {
@@ -19,7 +19,7 @@ function memoryCache(): ResponseCache & { readonly kept: Map<string, { readonly 
 
 type Answer = (path: string) => Response | Promise<Response>;
 
-function setup(route: Record<string, unknown> = {}, answer: Answer = () => Response.json({ name: 'Ada' }), top: Record<string, unknown> = {}, more: Partial<HandlerOptions> = {}) {
+function setup(route: Record<string, unknown> = {}, answer: Answer = () => Response.json({ name: 'Ada' }), top: Record<string, unknown> = {}, more: Partial<HandlerOptions> = {}, stores?: HandleContext['stores']) {
   const result = validateConfig({
     version: 1,
     upstreams: { api: { baseUrl: 'https://api.example.com' } },
@@ -46,7 +46,7 @@ function setup(route: Record<string, unknown> = {}, answer: Answer = () => Respo
     ...more,
   });
   const request = async (path = '/users/1', headers: Record<string, string> = {}, method = 'GET', signal?: AbortSignal) => {
-    const response = await handle(new Request(`https://bff.example.com${path}`, { headers, method, ...(signal === undefined ? {} : { signal }) }), { env: {}, waitUntil: (promise) => void pending.push(promise) });
+    const response = await handle(new Request(`https://bff.example.com${path}`, { headers, method, ...(signal === undefined ? {} : { signal }) }), { env: {}, waitUntil: (promise) => void pending.push(promise), ...(stores === undefined ? {} : { stores }) });
     await Promise.all(pending.splice(0));
     return response;
   };
@@ -431,4 +431,34 @@ test("a refresh's failed steps are logged as a request's are, marked as a refres
     timed.map(({ durationMs: _, ...rest }) => rest),
     [{ msg: 'step failed', route: '/users/:id', method: 'GET', step: 'user', code: 'upstream_status', status: 500, attempts: 1, refresh: true }],
   );
+});
+
+test('a route with store: kv keeps its answers in the kv store the request was given, and never in the cache', async () => {
+  const kv = memoryCache();
+  const { request, cache, calls } = setup({ cache: { ttl: '1h', store: 'kv' } }, undefined, {}, {}, { kv });
+  assert.equal((await request()).headers.get('x-stackpose-cache'), 'miss');
+  assert.equal(kv.kept.size, 1);
+  assert.equal(cache.kept.size, 0);
+  assert.equal((await request()).headers.get('x-stackpose-cache'), 'hit');
+  assert.equal(calls.length, 1);
+
+  const other = memoryCache();
+  const plain = setup({ cache: { ttl: '1h' } }, undefined, {}, {}, { kv: other });
+  await plain.request();
+  assert.equal(plain.cache.kept.size, 1);
+  assert.equal(other.kept.size, 0);
+});
+
+test("a route with store: kv and no kv store answers 500, calls nothing, and says why in metrics and the log", async () => {
+  const lines: unknown[] = [];
+  const { request, calls, reports } = setup({ cache: { ttl: '1h', store: 'kv' } }, undefined, {}, { log: (line) => void lines.push(JSON.parse(line)) }, { kv: null });
+  const answered = await request();
+  assert.equal(answered.status, 500);
+  assert.deepEqual(await answered.json(), { error: { code: 'internal', message: 'stackpose hit an unexpected error' } });
+  assert.equal(calls.length, 0);
+  assert.equal(reports.at(-1)?.code, 'cache_unavailable');
+  assert.deepEqual(lines, [{ msg: 'cache unavailable', route: '/users/:id', method: 'GET', store: 'kv' }]);
+
+  const unset = setup({ cache: { ttl: '1h', store: 'kv' } });
+  assert.equal((await unset.request()).status, 500);
 });
