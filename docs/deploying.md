@@ -28,6 +28,16 @@ Each pull request gets a Worker of its own to try, a [Workers Preview](https://d
 
 Workers Previews are in open beta at Cloudflare, so the details may change.
 
+## When an upstream is one of your own Workers
+
+Cloudflare doesn't let a Worker fetch another Worker on the same zone, which includes your account's `workers.dev` subdomain: the step fails with `upstream_status` and a 404, though the upstream answers when you call it yourself. Add this to `wrangler.toml` so stackpose's calls go out as any other request would:
+
+```toml
+compatibility_flags = ["global_fetch_strictly_public"]
+```
+
+An upstream on another account, or on a zone that isn't the Worker's, needs nothing.
+
 ## Rate limiting
 
 One request to stackpose can make as many calls as its route has steps, up to 20, so a flood of requests to it is a bigger flood at your APIs. stackpose doesn't limit how often anyone calls it: put a [rate limiting rule](https://developers.cloudflare.com/waf/rate-limiting-rules/) in front of the Worker, on its custom domain, and keep your APIs' own limits. A cached route helps only for requests it can answer from the cache.
