@@ -17,6 +17,7 @@ const full = {
     orders: { baseUrl: 'https://orders.example.com', auth: { type: 'oauth2-client-credentials', tokenUrl: 'https://auth.example.com/token', clientId: { secret: 'ORDERS_ID' }, clientSecret: { secret: 'ORDERS_SECRET' }, scopes: ['orders.read'], audience: 'https://orders.api', clientAuth: 'body' } },
   },
   openapi: { title: 'Shop app', version: '2.1.0', servers: ['https://bff.example.com'] },
+  shared: { legacyMe: { steps: { me: { upstream: 'me', path: '/v2/me' } }, respond: '$me', example: { id: 1 } } },
   routes: [
     {
       path: '/users/:id/overview',
@@ -36,7 +37,7 @@ const full = {
       timeout: '3s',
       versions: [
         { range: '>=4.2.0 || ^5', steps: { me: { upstream: 'me', path: '/v3/me' } }, respond: '$me', example: { id: 1 } },
-        { range: '<4.2.0', steps: { me: { upstream: 'me', path: '/v2/me' } }, respond: '$me' },
+        { range: '<4.2.0', extends: 'legacyMe', steps: { badge: { upstream: 'cdn', path: '/badge' } } },
       ],
     },
     { path: '/posts/:id/like', method: 'POST', steps: { like: { upstream: 'api', path: '/posts/${request.params.id}/likes', method: 'POST', body: { liked: true } } }, respond: null },
@@ -91,6 +92,11 @@ const structuralMistakes: Record<string, unknown> = {
   'a version without respond': changed((c) => delete c.routes[1].versions[0].respond),
   'a range that is a number': changed((c) => (c.routes[1].versions[0].range = 4)),
   'empty versions': changed((c) => (c.routes[1].versions = [])),
+  'extends as a number': changed((c) => (c.routes[1].versions[1].extends = 2)),
+  'extends on a route': changed((c) => (c.routes[0].extends = 'legacyMe')),
+  'a shared block with an unknown key': changed((c) => (c.shared.legacyMe.extends = 'other')),
+  'a shared block with no steps in its steps': changed((c) => (c.shared.legacyMe.steps = {})),
+  'shared as a list': changed((c) => (c.shared = [])),
   'an unknown missingVersion': changed((c) => (c.missingVersion = 'maybe')),
   'a route with no steps': changed((c) => (c.routes[0].steps = {})),
   'a step name starting with a digit': changed((c) => (c.routes[0].steps['2fa'] = c.routes[0].steps.user)),
