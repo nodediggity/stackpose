@@ -9,3 +9,7 @@ mode = "smart"
 
 [observability]
 enabled = true
+
+# Each pull request's preview needs this block, even empty. A preview gets none
+# of the vars or bindings above: give it its own here, pointed at test resources.
+[previews]

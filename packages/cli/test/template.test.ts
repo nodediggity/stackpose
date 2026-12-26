@@ -58,6 +58,11 @@ test("the template's files are all there, with npm's dot files renamed", async (
   for (const file of files) assert.ok((await readFile(new URL(file, template), 'utf8')).length > 0, file);
 });
 
+test("the template's wrangler.toml has the previews block that wrangler preview refuses to run without", async () => {
+  const wrangler = await readFile(new URL('wrangler.toml', template), 'utf8');
+  assert.match(wrangler, /^\[previews(\.[a-z_]+)?\]$/m);
+});
+
 test('the package ships the template', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { files: string[] };
   assert.deepEqual(pkg.files, ['dist', 'templates']);
