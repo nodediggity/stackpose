@@ -1,7 +1,10 @@
 import type { Method, RouteSteps } from './config.ts';
 
-/** A route's steps, with the route's path and method, which templates can read. */
-type Checked = RouteSteps & { readonly path: string; readonly method: Method };
+/**
+ * A route's steps, with the route's path and method, which templates can read. `claimsRefused`, when set, says how to
+ * let the route read `request.claims`, which it can't: it checks no token.
+ */
+type Checked = RouteSteps & { readonly path: string; readonly method: Method; readonly claimsRefused?: string };
 import type { Path, Problem } from './problems.ts';
 import type { Json } from './schema.ts';
 import { functionIn, shapingFunctions, type ShapingFunction } from './shape.ts';
@@ -13,7 +16,7 @@ type Place = {
   readonly steps?: readonly string[];
   /** The steps read as text, which have no fields. */
   readonly text?: readonly string[];
-  readonly route?: { readonly path: string; readonly method: Method };
+  readonly route?: { readonly path: string; readonly method: Method; readonly claimsRefused?: string };
   readonly env: boolean;
   readonly forwarded: readonly string[];
 };
@@ -49,6 +52,14 @@ export function checkRouteTemplates(route: Checked, forwarded: readonly string[]
   checkRespond(route.respond, [...at, 'respond'], route, false, problems);
 }
 
+/**
+ * The claims a route's steps and `respond` read, by their top-level name: each `${request.claims.*}` in a step's path,
+ * query, headers or body, and each `$request.claims.*` in `respond`. A cache keeps a route's answer apart by their values.
+ */
+export function requestClaimsRead(route: RouteSteps): string[] {
+  return requestRead(route, 'claims');
+}
+
 /** The request headers that `${request.headers.*}` reads in these values, at any depth, in lower case. */
 export function requestHeadersRead(values: readonly unknown[]): string[] {
   const found: string[] = [];
@@ -75,9 +86,13 @@ export function requestHeadersRead(values: readonly unknown[]): string[] {
  * can't split or skip the cache.
  */
 export function requestQueryRead(route: RouteSteps): string[] {
+  return requestRead(route, 'query');
+}
+
+function requestRead(route: RouteSteps, part: 'query' | 'claims'): string[] {
   const found = new Set<string>();
   const add = (reference: Reference | undefined): void => {
-    if (reference?.root === 'request' && reference.path[0] === 'query' && typeof reference.path[1] === 'string') found.add(reference.path[1]);
+    if (reference?.root === 'request' && reference.path[0] === part && typeof reference.path[1] === 'string') found.add(reference.path[1]);
   };
   const strings = (value: unknown, each: (text: string) => void): void => {
     if (typeof value === 'string') each(value);
@@ -200,6 +215,7 @@ function checkRespondReference(reference: Reference, shown: string, route: Check
   if (part === undefined) return { message: `${shown} must name a part of the request`, hint: parts };
   if (part === 'headers') return { message: `${shown} can't be read in respond`, hint: "the response goes to the app, so it never carries the caller's credentials" };
   if (part === 'body') return { message: `${shown} can't be read in respond`, hint: 'respond returns what the upstreams said, from the steps' };
+  if (part === 'claims') return checkClaims(shown, rest, route.claimsRefused, '$request.claims.sub');
   if (part !== 'params' && part !== 'query') return { message: `${shown} reads an unknown part of the request`, hint: parts };
   if (!oneName(rest)) return { message: `${shown} must name one ${named[part].what}`, hint: `such as $${named[part].example.slice(2, -1)}` };
   return part === 'params' ? checkParam(shown, rest[0] as string, route.path) : undefined;
@@ -287,6 +303,7 @@ function checkRequest(reference: Reference, shown: string, place: Place): Found 
     }
     return undefined;
   }
+  if (part === 'claims') return place.route === undefined ? notInUpstream(shown) : checkClaims(shown, rest, place.route.claimsRefused, '${request.claims.sub}');
   if (part !== 'params' && part !== 'query' && part !== 'headers') {
     return { message: `${shown} reads an unknown part of the request`, hint: parts };
   }
@@ -294,6 +311,13 @@ function checkRequest(reference: Reference, shown: string, place: Place): Found 
   if (part === 'headers') return checkHeader(shown, rest[0] as string, place.forwarded);
   if (place.route === undefined) return notInUpstream(shown);
   if (part === 'params') return checkParam(shown, rest[0] as string, place.route.path);
+  return undefined;
+}
+
+/** A claim of the app's token: any path under `request.claims`, on a route that checks a token. */
+function checkClaims(shown: string, path: readonly (string | number)[], refused: string | undefined, example: string): Found {
+  if (path.length === 0 || typeof path[0] !== 'string') return { message: `${shown} must name a claim`, hint: `such as ${example}` };
+  if (refused !== undefined) return { message: `${shown} needs the route to check a token`, hint: refused };
   return undefined;
 }
 

@@ -17,6 +17,7 @@ const full = {
     orders: { baseUrl: 'https://orders.example.com', auth: { type: 'oauth2-client-credentials', tokenUrl: 'https://auth.example.com/token', clientId: { secret: 'ORDERS_ID' }, clientSecret: { secret: 'ORDERS_SECRET' }, scopes: ['orders.read'], audience: 'https://orders.api', clientAuth: 'body' } },
   },
   openapi: { title: 'Shop app', version: '2.1.0', servers: ['https://bff.example.com'] },
+  tokens: { issuer: 'https://auth.example.com/', audience: 'shop', jwks: 'https://auth.example.com/jwks.json', algorithms: ['RS256', 'EdDSA'], header: 'authorization', leeway: '30s' },
   shared: { legacyMe: { steps: { me: { upstream: 'me', path: '/v2/me' } }, respond: '$me', example: { id: 1 } } },
   routes: [
     {
@@ -40,7 +41,7 @@ const full = {
         { range: '<4.2.0', extends: 'legacyMe', steps: { badge: { upstream: 'cdn', path: '/badge' } } },
       ],
     },
-    { path: '/posts/:id/like', method: 'POST', steps: { like: { upstream: 'api', path: '/posts/${request.params.id}/likes', method: 'POST', body: { liked: true } } }, respond: null },
+    { path: '/posts/:id/like', token: 'optional', method: 'POST', steps: { like: { upstream: 'api', path: '/posts/${request.params.id}/likes', method: 'POST', body: { liked: true } } }, respond: null },
   ],
 };
 
@@ -97,6 +98,9 @@ const structuralMistakes: Record<string, unknown> = {
   'a shared block with an unknown key': changed((c) => (c.shared.legacyMe.extends = 'other')),
   'a shared block with no steps in its steps': changed((c) => (c.shared.legacyMe.steps = {})),
   'shared as a list': changed((c) => (c.shared = [])),
+  'tokens signed with HS256': changed((c) => (c.tokens.algorithms = ['HS256'])),
+  'tokens without keys': changed((c) => delete c.tokens.jwks),
+  'an unknown route token': changed((c) => (c.routes[0].token = 'maybe')),
   'an unknown missingVersion': changed((c) => (c.missingVersion = 'maybe')),
   'a route with no steps': changed((c) => (c.routes[0].steps = {})),
   'a step name starting with a digit': changed((c) => (c.routes[0].steps['2fa'] = c.routes[0].steps.user)),

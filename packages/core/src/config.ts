@@ -1,7 +1,7 @@
 import { formatPath, type Path, type Problem } from './problems.ts';
 import { loops } from './plan.ts';
 import { checkExample } from './openapi.ts';
-import { checkRouteTemplates, checkUpstreamTemplates, requestHeadersRead } from './references.ts';
+import { checkRouteTemplates, checkUpstreamTemplates, requestClaimsRead, requestHeadersRead } from './references.ts';
 import { coveredBy, inRange, isEmptyRange, parseAppVersion, parseRange, type Range } from './semver.ts';
 import { closest, listed } from './suggest.ts';
 import {
@@ -118,9 +118,32 @@ export type RouteCache = {
   readonly vary?: readonly string[];
 };
 
+/** Whether a route checks the app's token: `required` unless set, once the config has `tokens`. */
+export type RouteToken = 'required' | 'optional' | 'none';
+
+/** The public-key algorithms a token may be signed with. */
+export type TokenAlgorithm = 'RS256' | 'PS256' | 'ES256' | 'EdDSA';
+
+/** Whose tokens routes accept: the issuer, the audience, and where the issuer publishes its keys. */
+export type Tokens = {
+  /** Matched exactly against a token's `iss`. */
+  readonly issuer: string;
+  /** Matched exactly against a token's `aud`, or one of its items. */
+  readonly audience: string;
+  /** The issuer's JSON Web Key Set. */
+  readonly jwks: string;
+  /** All four unless set. */
+  readonly algorithms?: readonly TokenAlgorithm[];
+  /** The header the token comes in, as `Bearer <token>`, in lower case: `authorization` unless set. */
+  readonly header?: string;
+  /** Milliseconds of clock difference allowed for `exp`, `nbf` and `iat`: 60 seconds unless set. */
+  readonly leeway?: number;
+};
+
 type RouteBase = {
   readonly path: string;
   readonly method: Method;
+  readonly token?: RouteToken;
   /** Milliseconds the whole request may take. */
   readonly timeout?: number;
   readonly cache?: RouteCache;
@@ -149,6 +172,8 @@ export type Config = {
   readonly defaultVersion?: string;
   /** What the OpenAPI document says about the API as a whole. */
   readonly openapi?: OpenApiInfo;
+  /** Whose tokens routes accept. With it, every route checks the app's token unless it says otherwise. */
+  readonly tokens?: Tokens;
   readonly upstreams: { readonly [name: string]: Upstream };
   readonly routes: readonly Route[];
 };
@@ -285,6 +310,37 @@ const forwardHeader = refine(string(), { pattern: headerName.source, not: { enum
   if (neverForwarded.includes(lower)) return { message: "can't be forwarded", hint: 'it belongs to one connection, so it is never forwarded' };
   return { value: lower };
 });
+
+const jwksUrl = refine(string(), { pattern: '^[hH][tT][tT][pP][sS]?://[^#]*$' }, (text) => {
+  if (!URL.canParse(text)) return { message: 'must be a URL', hint: 'such as https://auth.example.com/.well-known/jwks.json' };
+  const url = new URL(text);
+  const https = { message: 'must use https', hint: 'the keys decide whose tokens are accepted; plain http is only for localhost' };
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && localHosts.includes(url.hostname))) return https;
+  if (text.includes('#')) return { message: "can't have a fragment" };
+  if (url.username !== '' || url.password !== '') return { message: "can't have a username or password" };
+  return { value: url.href };
+});
+
+const tokenAlgorithms = ['RS256', 'PS256', 'ES256', 'EdDSA'] as const;
+
+/** Five minutes: the most clock difference a token's times may be allowed. */
+const maxLeeway = 300_000;
+
+const tokensSchema = object(
+  {
+    issuer: describe(nonEmpty, "Matched exactly against each token's iss, such as https://auth.example.com/."),
+    audience: describe(nonEmpty, "Matched exactly against each token's aud, or one of its items."),
+    jwks: describe(jwksUrl, "The issuer's JSON Web Key Set: https, or http on localhost."),
+    algorithms: optional(describe(list(oneOf(tokenAlgorithms), 'algorithm'), 'The public-key algorithms tokens may be signed with: all four unless set.')),
+    header: optional(describe(forwardHeader, 'The header the token comes in, as "Bearer <token>": authorization unless set.')),
+    leeway: optional(describe(duration(), 'Clock difference allowed for exp, nbf and iat, at most 5m: 60s unless set.')),
+  },
+  {
+    check(read, at, problems) {
+      if (read.leeway !== undefined && read.leeway > maxLeeway) problems.push({ path: [...at, 'leeway'], message: 'must be at most 5m' });
+    },
+  },
+);
 
 /** A day: the longest a route may keep its answer. */
 const maxTtl = 86_400_000;
@@ -553,16 +609,19 @@ function sharedBlock(declaredUpstreams: readonly string[]) {
   );
 }
 
-function configSchema(declaredUpstreams: readonly string[], forwarded: readonly string[]) {
+function configSchema(declaredUpstreams: readonly string[], forwarded: readonly string[], hasTokens: boolean) {
   const steps = stepsSchema(declaredUpstreams);
   const respond = respondSchema;
   const example = exampleSchema;
-  const versionFields = object({
-    range: describe(range, 'The app versions this answers, in npm\'s syntax, such as ">=4.2.0" or "4.x || 5.x".'),
-    steps,
-    respond,
-    example: optional(example),
-  });
+  const versionFields = object(
+    {
+      range: describe(range, 'The app versions this answers, in npm\'s syntax, such as ">=4.2.0" or "4.x || 5.x".'),
+      steps,
+      respond,
+      example: optional(example),
+    },
+    { hints: { token: () => "token belongs to the route: anyone can send any app version, so a version can't skip the check" } },
+  );
   // validateConfig merges `extends` in before this reads a version, so only its JSON Schema knows of it.
   const version: typeof versionFields = {
     ...versionFields,
@@ -582,6 +641,7 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
     versions: optional(describe(list(version, 'version'), 'Ways to answer, by app version: the first whose range matches answers.')),
     timeout: optional(describe(duration(), 'How long the whole request may take, 10s unless set.')),
     cache: optional(describe(routeCache, 'Keeps a full answer for ttl, split by the vary headers. GET routes only.')),
+    token: optional(describe(oneOf(['required', 'optional', 'none'] as const), "Whether the app's token is checked, with tokens: required unless set.")),
   }, { hints: { extends: () => "only a version can extend a shared block: put the route's steps in versions" } });
   const bodyKeys = ['steps', 'respond'] as const;
   const route: Schema<Route> = {
@@ -615,6 +675,12 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
     },
   };
   function checkRoute(read: Route, at: Path, problems: Problem[]): void {
+    if (read.token !== undefined && !hasTokens) problems.push({ path: [...at, 'token'], message: 'only applies with tokens', hint: 'add tokens to say whose tokens to accept' });
+    const token = hasTokens ? (read.token ?? 'required') : 'none';
+    const claimsRefused = !hasTokens ? 'add tokens to say whose tokens to accept' : token === 'none' ? 'remove token: none' : undefined;
+    if (read.cache !== undefined && token === 'optional' && stepSets(read).some((set) => requestClaimsRead(set.steps).length > 0)) {
+      problems.push({ path: [...at, 'cache'], message: "can't be used on a route whose token is optional when it reads claims", hint: 'make its token required, or stop reading request.claims' });
+    }
     if (read.cache !== undefined && read.method !== 'GET') {
       problems.push({ path: [...at, 'cache'], message: `can't be used with ${read.method}`, hint: 'only GET answers are cached' });
     }
@@ -637,7 +703,7 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
       if (typeof shaped === 'object' && shaped !== null && Object.hasOwn(shaped, '_errors')) {
         problems.push({ path: [...where, 'respond', '_errors'], message: 'is kept for stackpose', hint: 'a partial response lists its failed steps in _errors' });
       }
-      checkRouteTemplates({ path: read.path, method: read.method, ...set.steps }, forwarded, where, problems);
+      checkRouteTemplates({ path: read.path, method: read.method, ...set.steps, ...(claimsRefused === undefined ? {} : { claimsRefused }) }, forwarded, where, problems);
       for (const loop of loops(set.steps)) {
         problems.push({ path: [...where, 'steps', loop[0] ?? ''], message: `reads itself: ${loop.join(' -> ')}`, hint: 'a step can only read steps that finish before it starts' });
       }
@@ -663,6 +729,7 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
     missingVersion: optional(describe(oneOf(['reject', 'default'] as const), 'When the version header is missing or isn\'t a version: reject with 400, or use defaultVersion. reject unless set.')),
     defaultVersion: optional(describe(appVersion, 'The version used when the header is missing, with missingVersion: default.')),
     openapi: optional(describe(openApiInfo(), 'What stackpose build --openapi says about the API as a whole.')),
+    tokens: optional(describe(tokensSchema, "Whose tokens routes accept. With it, every route checks the app's token unless it says token: optional or none.")),
   }, {
     check(read, at, problems) {
       if (read.missingVersion === 'default' && read.defaultVersion === undefined) {
@@ -863,7 +930,7 @@ export function validateConfig(input: unknown): ConfigResult {
   const declared = declaredUpstreams(input);
   const resolved = resolveShared(input, declared);
   const found: Problem[] = [];
-  const config = configSchema(declared, declaredForwardHeaders(input)).read(resolved.input, [], found);
+  const config = configSchema(declared, declaredForwardHeaders(input), isMap(input) && Object.hasOwn(input, 'tokens')).read(resolved.input, [], found);
   const problems = [...found.flatMap((problem) => placed(problem, resolved.inherited)), ...resolved.problems];
   return config === undefined || problems.length > 0 ? { ok: false, problems } : { ok: true, config };
 }
@@ -873,7 +940,7 @@ export function jsonSchema(): JsonSchema {
     $schema: 'http://json-schema.org/draft-07/schema#',
     $id: 'https://stackpose.com/schema/stackpose.schema.json',
     title: 'stackpose config',
-    ...withShared(configSchema([], []).json),
+    ...withShared(configSchema([], [], true).json),
     description: 'Editor hints for stackpose.yaml. stackpose validate decides: it also checks the rules between fields, such as each step naming a declared upstream.',
   };
 }
