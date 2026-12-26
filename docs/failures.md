@@ -88,6 +88,7 @@ When a request fails, the app gets an error status and a body like this:
 | 400 | `invalid_request` | The request's path isn't valid percent-encoding. |
 | 400 | `invalid_json` | The request's body isn't JSON. |
 | 400 | `invalid_app_version`, `unsupported_app_version` | The app's version is missing or no version of the route serves it. |
+| 401 | `invalid_token` | The route requires a token and the request has none, or has one that isn't valid. The answer is the same whatever the reason. See [Checking the app's token](tokens.md). |
 | 404 | `not_found` | No route has this path. |
 | 405 | `method_not_allowed` | The path exists, but not with this method. The `allow` header lists the methods it takes. |
 | 413 | `request_too_large` | The app's body is over 1 MB. |
@@ -100,6 +101,7 @@ When a request fails, the app gets an error status and a body like this:
 | 502 | `upstream_auth_failed` | stackpose couldn't get an access token for an upstream. |
 | 502 | `missing_value`, `invalid_value` | A value a step needs is missing, such as a field another step didn't send, or can't be sent, such as a header with a line break. |
 | 502 | `empty_response` | `respond` gave nothing, because every value it reads is missing. |
+| 503 | `token_keys_unavailable` | The route checks a token, and the issuer's keys couldn't be fetched and none are kept. |
 | 504 | `upstream_timeout` | An attempt took longer than its timeout. |
 | 504 | `budget_exceeded` | The whole request ran out of time. |
 

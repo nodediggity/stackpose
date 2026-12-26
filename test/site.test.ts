@@ -289,10 +289,10 @@ test('the fit section keeps its two lists, and its Smart Placement claim is true
 
 test('the roadmap lists only what is still to come, and no hosted version', () => {
   const rows = [...part('roadmap').matchAll(/<li>[\s\S]*?<\/li>/g)].map((match) => match[0]);
-  assert.equal(rows.length, 5);
+  assert.equal(rows.length, 4);
   for (const row of rows) {
     const name = shown(row.match(/<strong>([\s\S]*?)<\/strong>/)?.[1] ?? '');
-    assert.doesNotMatch(name, /^(Caching|Metrics|OpenAPI output|App versions|Preview deploys)$/, 'already shipped');
+    assert.doesNotMatch(name, /^(Caching|Metrics|OpenAPI output|App versions|Preview deploys|Checking the app's token)$/, 'already shipped');
     assert.match(row, /class="tag[^"]*">(Next|Planned|Exploring)</, name);
   }
   assert.doesNotMatch(text(part('roadmap')), /hosted/i);

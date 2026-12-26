@@ -9,12 +9,13 @@
 ## One request
 
 1. **Find the route.** The path is matched against every route's path. A fixed segment, such as `/users/me`, wins over a parameter, such as `/users/:id`. No match answers 404, and the right path with the wrong method answers 405.
-2. **Pick the version,** for a route with `versions`: the first range that matches the app's version header answers. See [App versions](app-versions.md).
-3. **Check the cache,** for a route with `cache`. A kept answer is sent at once, and no step runs. See [Caching](caching.md).
-4. **Read the request:** its path parameters, its query and, for a route that isn't `GET` or `HEAD`, its JSON body, up to 1 MB.
-5. **Run the steps.** Each step starts as soon as the steps it reads have finished, so steps that don't read each other run in parallel. Each attempt has its own time limit, the whole request has a time limit, and failed `GET` steps can be retried. See [Failures and timeouts](failures.md).
-6. **Shape the response** from `respond`, with only the fields it names. See [Responses](responses.md).
-7. **Answer** with the JSON, `cache-control: no-store`, and a `Server-Timing` header saying how long each step took. Then report the request to `onMetrics`, and log any failure. See [Timing, metrics and logs](observability.md).
+2. **Check the app's token,** with `tokens` set and unless the route says `token: none`. No token, or a bad one, answers 401 here, so nothing below happens. See [Checking the app's token](tokens.md).
+3. **Pick the version,** for a route with `versions`: the first range that matches the app's version header answers. See [App versions](app-versions.md).
+4. **Check the cache,** for a route with `cache`. A kept answer is sent at once, and no step runs. See [Caching](caching.md).
+5. **Read the request:** its path parameters, its query and, for a route that isn't `GET` or `HEAD`, its JSON body, up to 1 MB.
+6. **Run the steps.** Each step starts as soon as the steps it reads have finished, so steps that don't read each other run in parallel. Each attempt has its own time limit, the whole request has a time limit, and failed `GET` steps can be retried. See [Failures and timeouts](failures.md).
+7. **Shape the response** from `respond`, with only the fields it names. See [Responses](responses.md).
+8. **Answer** with the JSON, `cache-control: no-store`, and a `Server-Timing` header saying how long each step took. Then report the request to `onMetrics`, and log any failure. See [Timing, metrics and logs](observability.md).
 
 If the app gives up while this is happening, the steps still running are stopped.
 

@@ -38,6 +38,7 @@ The starter that `stackpose init` makes begins with a line telling your editor w
 | `routes` | The paths your app calls. |
 | `forwardHeaders` | The app's request headers that steps may read. See [Reading the app's headers](#reading-the-apps-headers). |
 | `versionHeader`, `missingVersion`, `defaultVersion` | How the app says which version it is. See [App versions](app-versions.md). |
+| `tokens` | Whose sign-in tokens to accept: every route then requires one unless it opts out. See [Checking the app's token](tokens.md). |
 | `shared` | Steps and responses that versions take with `extends`, by name. See [Sharing steps between versions](app-versions.md#sharing-steps-between-versions). |
 | `openapi` | The title, version and servers for `stackpose build --openapi`. See [OpenAPI](openapi.md). |
 
@@ -76,6 +77,7 @@ A route has a `path`, the steps it makes, and what it responds with:
 | `respond` | The response. See [Responses](responses.md). |
 | `timeout` | How long the whole request may take, 10 seconds unless set. See [Failures and timeouts](failures.md). |
 | `cache` | Keeps a `GET` route's answer for a while. See [Caching](caching.md). |
+| `token` | `required`, `optional` or `none`: whether the app must send a valid token, with `tokens` set. `required` unless set. See [Checking the app's token](tokens.md). |
 | `versions` | Different steps and responses for different app versions, in place of `steps` and `respond`. See [App versions](app-versions.md). |
 | `example` | An answer this route gives, for the OpenAPI document. See [OpenAPI](openapi.md). |
 
@@ -122,6 +124,7 @@ A step's `path`, `query`, `headers` and `body` can read values with `${...}`:
 | `${request.params.id}` | A parameter from the route's path. |
 | `${request.query.page}` | A query parameter the app sent. If it sent the parameter twice, the first one. |
 | `${request.headers.authorization}` | One of the app's headers, if `forwardHeaders` lists it. |
+| `${request.claims.sub}` | A claim of the app's checked token, on a route that checks one. See [Checking the app's token](tokens.md). |
 | `${request.body.title}` | A field of the app's JSON body, on a route that isn't `GET` or `HEAD`. |
 | `${user.id}`, `${feed.items[0].id}` | A field of another step's answer. The step waits for `user` to finish. A list item is `[0]`. A plain number after a dot, as in `tags.0`, reads an item too, and reads a map key of that name, such as `2024`. |
 | `${env.API_KEY}` | A Worker variable or secret. In headers only, so secrets never end up in a URL. |
