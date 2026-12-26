@@ -42,6 +42,7 @@ An option that's wrong, such as a negative limit, throws a `TypeError` naming it
 | `limits.upstreamBytes` | The most an upstream's response may hold. A bigger one fails the step. | 5,000,000 (5 MB) |
 | `limits.totalUpstreamBytes` | The most all of one request's upstream responses may hold together. The step that passes it fails, so a route's parallel steps stay within the Worker's memory. | 16,000,000 (16 MB) |
 | `cache` | Where routes with `cache` keep their answers. `null` turns caching off. | `caches.default` |
+| `kv` | The KV binding where routes with `cache.store: kv` keep their answers. Without a KV binding by that name, such a route answers 500. | `STACKPOSE_CACHE` |
 | `fetch` | How upstreams are called. For tests. | the platform's `fetch` |
 
 ## Documentation
