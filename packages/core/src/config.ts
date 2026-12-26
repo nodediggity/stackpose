@@ -1,4 +1,4 @@
-import type { Path, Problem } from './problems.ts';
+import { formatPath, type Path, type Problem } from './problems.ts';
 import { loops } from './plan.ts';
 import { checkExample } from './openapi.ts';
 import { checkRouteTemplates, checkUpstreamTemplates, requestHeadersRead } from './references.ts';
@@ -530,8 +530,8 @@ function step(declaredUpstreams: readonly string[]) {
   );
 }
 
-function configSchema(declaredUpstreams: readonly string[], forwarded: readonly string[]) {
-  const steps = describe(
+function stepsSchema(declaredUpstreams: readonly string[]) {
+  return describe(
     record(step(declaredUpstreams), {
       atLeastOne: 'step',
       atMost: { count: maxSteps, nouns: 'steps', within: 'a route' },
@@ -540,14 +540,39 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
     }),
     'The upstream calls, by name. A step runs after the steps its ${...} references name.',
   );
-  const respond = describe(json(), 'The response, with $path references to the steps\' results.');
-  const example = describe(json(), 'An answer this gives, which fills in the types respond can\'t know in the OpenAPI document.');
-  const version = object({
+}
+
+const respondSchema = describe(json(), 'The response, with $path references to the steps\' results.');
+const exampleSchema = describe(json(), 'An answer this gives, which fills in the types respond can\'t know in the OpenAPI document.');
+
+/** A shared block: steps and respond that versions take with `extends`, checked here on their own. */
+function sharedBlock(declaredUpstreams: readonly string[]) {
+  return object(
+    { steps: optional(stepsSchema(declaredUpstreams)), respond: optional(respondSchema), example: optional(exampleSchema) },
+    { hints: { extends: () => "a shared block can't extend another: copy what it needs" } },
+  );
+}
+
+function configSchema(declaredUpstreams: readonly string[], forwarded: readonly string[]) {
+  const steps = stepsSchema(declaredUpstreams);
+  const respond = respondSchema;
+  const example = exampleSchema;
+  const versionFields = object({
     range: describe(range, 'The app versions this answers, in npm\'s syntax, such as ">=4.2.0" or "4.x || 5.x".'),
     steps,
     respond,
     example: optional(example),
   });
+  // validateConfig merges `extends` in before this reads a version, so only its JSON Schema knows of it.
+  const version: typeof versionFields = {
+    ...versionFields,
+    json: {
+      ...versionFields.json,
+      properties: { ...(versionFields.json.properties as JsonSchema), extends: { type: 'string', description: 'A shared block whose steps, respond and example this takes, replacing steps by name with its own.' } },
+      required: ['range'],
+      anyOf: [{ required: ['steps', 'respond'], properties: { steps: true, respond: true } }, { required: ['extends'], properties: { extends: true } }],
+    },
+  };
   const fields = object({
     path: describe(routePath, 'The path the app calls, such as /users/:id.'),
     method: withDefault(oneOf(methods), 'GET'),
@@ -557,7 +582,7 @@ function configSchema(declaredUpstreams: readonly string[], forwarded: readonly 
     versions: optional(describe(list(version, 'version'), 'Ways to answer, by app version: the first whose range matches answers.')),
     timeout: optional(describe(duration(), 'How long the whole request may take, 10s unless set.')),
     cache: optional(describe(routeCache, 'Keeps a full answer for ttl, split by the vary headers. GET routes only.')),
-  });
+  }, { hints: { extends: () => "only a version can extend a shared block: put the route's steps in versions" } });
   const bodyKeys = ['steps', 'respond'] as const;
   const route: Schema<Route> = {
     json: {
@@ -714,9 +739,132 @@ function declaredForwardHeaders(input: unknown): readonly string[] {
   return Array.isArray(names) ? names.filter((name) => typeof name === 'string').map((name) => name.toLowerCase()) : [];
 }
 
-export function validateConfig(input: unknown): ConfigResult {
+/** What a version took from the block it extends, for placing problems found once the two are merged. */
+type Inherited = {
+  readonly block: string;
+  /** The block's steps the version didn't replace. */
+  readonly steps: ReadonlySet<string>;
+  readonly respond: boolean;
+  readonly example: boolean;
+  /** Which of steps, respond and example the version writes itself. */
+  readonly own: { readonly [key in 'steps' | 'respond' | 'example']: boolean };
+  /** Its extends is wrong, or its block has problems: those are reported, and nothing more about the merge. */
+  readonly quiet: boolean;
+};
+
+/**
+ * Merges each version's `extends` into it, shallow, by step name (design decision #17), and takes `shared` and `extends`
+ * out, so the rest of validation, and everything after it, sees versions as if written out. Each block is checked on its
+ * own, so a problem in one is reported once, at the block.
+ */
+function resolveShared(input: unknown, declared: readonly string[]): { readonly input: unknown; readonly problems: Problem[]; readonly inherited: Map<string, Inherited> } {
   const problems: Problem[] = [];
-  const config = configSchema(declaredUpstreams(input), declaredForwardHeaders(input)).read(input, [], problems);
+  const inherited = new Map<string, Inherited>();
+  if (!isMap(input)) return { input, problems, inherited };
+  const blocks = new Map<string, { readonly [key: string]: unknown }>();
+  const broken = new Set<string>();
+  const names: string[] = [];
+  const shared = input.shared;
+  if (Object.hasOwn(input, 'shared')) {
+    if (!isMap(shared)) problems.push({ path: ['shared'], message: 'must be a map' });
+    else {
+      const schema = sharedBlock(declared);
+      for (const [name, block] of Object.entries(shared)) {
+        names.push(name);
+        const at = ['shared', name];
+        const before = problems.length;
+        if (!isMap(block)) problems.push({ path: at, message: 'must be a map' });
+        else if (!Object.hasOwn(block, 'steps') && !Object.hasOwn(block, 'respond')) problems.push({ path: at, message: 'needs steps or respond' });
+        else {
+          schema.read(block, at, problems);
+          blocks.set(name, block);
+        }
+        if (problems.length > before) broken.add(name);
+      }
+    }
+  }
+  const used = new Set<string>();
+  // A version whose extends names no block may have meant an unused one: its problem says which, so that one is enough.
+  let unresolved = false;
+  const routes = Array.isArray(input.routes)
+    ? input.routes.map((route: unknown, r: number) => {
+        if (!isMap(route) || !Array.isArray(route.versions)) return route;
+        const versions = route.versions.map((version: unknown, v: number) => {
+          if (!isMap(version) || !Object.hasOwn(version, 'extends')) return version;
+          const { extends: name, ...merged } = version as { [key: string]: unknown };
+          const at = ['routes', r, 'versions', v, 'extends'];
+          const own = { steps: Object.hasOwn(merged, 'steps'), respond: Object.hasOwn(merged, 'respond'), example: Object.hasOwn(merged, 'example') };
+          const note = (block: string, steps: ReadonlySet<string>, respond: boolean, example: boolean, quiet: boolean) =>
+            inherited.set(`${r}/${v}`, { block, steps, respond, example, own, quiet });
+          if (typeof name !== 'string') {
+            problems.push({ path: at, message: 'must be a string' });
+            unresolved = true;
+            note('', new Set(), false, false, true);
+            return merged;
+          }
+          if (!names.includes(name)) {
+            const suggestion = closest(name, names);
+            const hint = names.length === 0 ? 'add it under shared' : suggestion === undefined ? `expected one of ${names.join(', ')}` : `did you mean "${suggestion}"?`;
+            problems.push({ path: at, message: 'must name a shared block', hint });
+            unresolved = true;
+            note(name, new Set(), false, false, true);
+            return merged;
+          }
+          used.add(name);
+          const block = blocks.get(name) ?? {};
+          const taken = new Set<string>();
+          if (isMap(block.steps)) {
+            const mine = isMap(merged.steps) ? merged.steps : undefined;
+            for (const step of Object.keys(block.steps)) if (mine === undefined || !Object.hasOwn(mine, step)) taken.add(step);
+            if (!own.steps) merged.steps = block.steps;
+            else if (mine !== undefined) merged.steps = { ...block.steps, ...mine };
+          }
+          const respond = !own.respond && Object.hasOwn(block, 'respond');
+          if (respond) merged.respond = block.respond;
+          const example = !own.example && Object.hasOwn(block, 'example');
+          if (example) merged.example = block.example;
+          note(name, taken, respond, example, broken.has(name));
+          return merged;
+        });
+        return { ...route, versions };
+      })
+    : input.routes;
+  for (const name of unresolved ? [] : names) {
+    if (!used.has(name)) problems.push({ path: ['shared', name], message: "isn't used by any version", hint: `remove it, or add extends: ${name} to a version` });
+  }
+  const { shared: _, ...rest } = input;
+  return { input: { ...rest, ...(Object.hasOwn(input, 'routes') ? { routes } : {}) }, problems, inherited };
+}
+
+/**
+ * Where a problem found in a merged version belongs. One in what the version took from its block, or in a part the
+ * version doesn't write, has no place of its own in the config, so it goes to the version's `extends`, naming where in
+ * the block it comes from.
+ */
+function placed(problem: Problem, inherited: ReadonlyMap<string, Inherited>): Problem[] {
+  const [routes, r, versions, v, ...suffix] = problem.path;
+  if (routes !== 'routes' || typeof r !== 'number' || versions !== 'versions' || typeof v !== 'number') return [problem];
+  const info = inherited.get(`${r}/${v}`);
+  if (info === undefined) return [problem];
+  const [key, name] = suffix;
+  const fromBlock = (key === 'steps' && suffix.length >= 2 && info.steps.has(String(name))) || (key === 'respond' && info.respond) || (key === 'example' && info.example);
+  const unwritten = suffix.length === 1 && (key === 'steps' || key === 'respond' || key === 'example') && !info.own[key];
+  if (!fromBlock && !unwritten) return [problem];
+  if (info.quiet) return [];
+  const at = ['routes', r, 'versions', v, 'extends'];
+  if (unwritten && !fromBlock && problem.message === 'is required') {
+    return [{ path: at, message: `${String(key)} is required`, hint: `shared.${info.block} has no ${String(key)}, so the version needs its own` }];
+  }
+  const where = fromBlock ? formatPath(['shared', info.block, ...suffix]) : formatPath(suffix);
+  return [{ path: at, message: `${where}: ${problem.message}`, ...(problem.hint === undefined ? {} : { hint: problem.hint }) }];
+}
+
+export function validateConfig(input: unknown): ConfigResult {
+  const declared = declaredUpstreams(input);
+  const resolved = resolveShared(input, declared);
+  const found: Problem[] = [];
+  const config = configSchema(declared, declaredForwardHeaders(input)).read(resolved.input, [], found);
+  const problems = [...found.flatMap((problem) => placed(problem, resolved.inherited)), ...resolved.problems];
   return config === undefined || problems.length > 0 ? { ok: false, problems } : { ok: true, config };
 }
 
@@ -725,9 +873,16 @@ export function jsonSchema(): JsonSchema {
     $schema: 'http://json-schema.org/draft-07/schema#',
     $id: 'https://stackpose.com/schema/stackpose.schema.json',
     title: 'stackpose config',
-    ...configSchema([], []).json,
+    ...withShared(configSchema([], []).json),
     description: 'Editor hints for stackpose.yaml. stackpose validate decides: it also checks the rules between fields, such as each step naming a declared upstream.',
   };
+}
+
+/** The top level's JSON Schema, with `shared`, which validateConfig takes out before the schema reads the config. */
+function withShared(top: JsonSchema): JsonSchema {
+  const properties = (top as { readonly properties?: { readonly [key: string]: JsonSchema } }).properties ?? {};
+  const blocks = describe(record(sharedBlock([])), 'Steps and respond that versions take with extends, by name.');
+  return { ...top, properties: { ...properties, shared: blocks.json } };
 }
 
 // The types above are written out for readers; this fails to compile if they drift from what the description reads.
