@@ -42,6 +42,8 @@ export type CacheKeyInput = {
   readonly vary: readonly string[];
   /** For a versioned route, the range that answered. */
   readonly range?: string;
+  /** The claims of the app's token that the route reads, by name: each user's answer is kept apart by them. */
+  readonly claims?: { readonly [name: string]: unknown };
 };
 
 /**
@@ -57,7 +59,7 @@ export async function cacheKey(input: CacheKeyInput): Promise<string> {
     .filter(([name]) => read === undefined || read.includes(name))
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const varied = input.vary.map((name) => [name, input.headers.get(name)]);
-  const pieces = [input.config, input.route, input.params ?? input.url.pathname, query, input.range ?? null, varied];
+  const pieces = [input.config, input.route, input.params ?? input.url.pathname, query, input.range ?? null, varied, ...(input.claims === undefined ? [] : [Object.entries(input.claims)])];
   return `${input.url.origin}/__stackpose/cache/${await sha256(JSON.stringify(pieces))}`;
 }
 
