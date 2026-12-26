@@ -34,6 +34,16 @@ Makes a project in `my-app`, or in the current folder if you leave the name out:
 
 `init` never overwrites a file. If one is already there, it leaves it alone and says what to do instead.
 
+### In a folder of a repository
+
+GitHub reads workflows only at a repository's root. So when the folder is inside a git repository but isn't its root, as in `npx stackpose init backend` in a repository that also holds an app, `init` writes the workflow at the root as `.github/workflows/stackpose-<name>.yml`. It's the same workflow, set to:
+
+- run in the folder, with `working-directory` for its commands, the stackpose Action and Cloudflare's Action
+- run only for changes to the folder or to itself, so changes elsewhere in the repository don't deploy it
+- use concurrency groups named after the project, so two projects in one repository don't cancel each other's runs
+
+`<name>` is the project's name, from the folder's name. Outside a repository, or at its root, the workflow goes in the project as `.github/workflows/deploy.yml`.
+
 The project has four scripts: `npm run dev`, `npm run validate`, `npm run build` and `npm run deploy`.
 
 ## validate
