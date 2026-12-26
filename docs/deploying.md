@@ -13,7 +13,7 @@ npm run deploy
 
 ## From GitHub
 
-The starter's `.github/workflows/deploy.yml` checks every pull request with the [stackpose GitHub Action](../action/README.md), which validates the config (each problem shows on its line), builds it, and bundles the Worker with `wrangler deploy --dry-run`. On `main` it deploys with Cloudflare's Action, which needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Each pull request also gets a [preview](#previews).
+The starter's `.github/workflows/deploy.yml` (or `stackpose-<name>.yml` at the repository's root, for a project in a folder of one; see [init](command-line.md#in-a-folder-of-a-repository)) checks every pull request with the [stackpose GitHub Action](../action/README.md), which validates the config (each problem shows on its line), builds it, and bundles the Worker with `wrangler deploy --dry-run`. On `main` it deploys with Cloudflare's Action, which needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Each pull request also gets a [preview](#previews).
 
 ## Previews
 
