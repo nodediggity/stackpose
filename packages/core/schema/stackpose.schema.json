@@ -752,6 +752,14 @@
               "ttl"
             ],
             "additionalProperties": false
+          },
+          "token": {
+            "description": "Whether the app's token is checked, with tokens: required unless set.",
+            "enum": [
+              "required",
+              "optional",
+              "none"
+            ]
           }
         },
         "required": [
@@ -860,6 +868,79 @@
           "minItems": 1
         }
       },
+      "additionalProperties": false
+    },
+    "tokens": {
+      "description": "Whose tokens routes accept. With it, every route checks the app's token unless it says token: optional or none.",
+      "type": "object",
+      "properties": {
+        "issuer": {
+          "description": "Matched exactly against each token's iss, such as https://auth.example.com/.",
+          "type": "string",
+          "minLength": 1
+        },
+        "audience": {
+          "description": "Matched exactly against each token's aud, or one of its items.",
+          "type": "string",
+          "minLength": 1
+        },
+        "jwks": {
+          "description": "The issuer's JSON Web Key Set: https, or http on localhost.",
+          "type": "string",
+          "pattern": "^[hH][tT][tT][pP][sS]?://[^#]*$"
+        },
+        "algorithms": {
+          "description": "The public-key algorithms tokens may be signed with: all four unless set.",
+          "type": "array",
+          "items": {
+            "enum": [
+              "RS256",
+              "PS256",
+              "ES256",
+              "EdDSA"
+            ]
+          },
+          "minItems": 1
+        },
+        "header": {
+          "description": "The header the token comes in, as \"Bearer <token>\": authorization unless set.",
+          "type": "string",
+          "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+          "not": {
+            "enum": [
+              "connection",
+              "keep-alive",
+              "te",
+              "trailer",
+              "transfer-encoding",
+              "upgrade",
+              "proxy-authorization",
+              "proxy-authenticate",
+              "host"
+            ]
+          }
+        },
+        "leeway": {
+          "description": "Clock difference allowed for exp, nbf and iat, at most 5m: 60s unless set.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Milliseconds."
+            },
+            {
+              "type": "string",
+              "pattern": "^(\\d+)(?:\\.(\\d+))?(ms|s|m|h|d)$",
+              "description": "Such as \"800ms\", \"2s\", \"1.5s\", \"1m\", \"1h\" or \"1d\"."
+            }
+          ]
+        }
+      },
+      "required": [
+        "issuer",
+        "audience",
+        "jwks"
+      ],
       "additionalProperties": false
     },
     "shared": {
