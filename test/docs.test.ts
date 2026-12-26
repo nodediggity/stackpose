@@ -160,3 +160,11 @@ test('the README opens with its badges, tagline and picture, as brim does', () =
   assert.match(readme, /srcset="docs\/images\/one-call-dark\.svg"/);
   assert.match(readme, /src="docs\/images\/one-call-light\.svg" alt="[^"]{40,}"/);
 });
+
+test("every key of every upstream auth kind in the schema is named in upstream-auth.md, in its text or an example", () => {
+  const schema = JSON.parse(read('packages/core/schema/stackpose.schema.json'));
+  const kinds = schema.properties.upstreams.additionalProperties.properties.auth.oneOf as { properties: Record<string, { const?: string }> }[];
+  const page = read('docs/upstream-auth.md');
+  const missing = kinds.flatMap((kind) => Object.keys(kind.properties).filter((key) => !page.includes(`\`${key}\``) && !new RegExp(`\\b${key}: `).test(page)).map((key) => `${kind.properties['type']?.const}: ${key}`));
+  assert.deepEqual(missing, []);
+});
