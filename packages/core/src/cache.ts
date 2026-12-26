@@ -12,6 +12,12 @@ export type ResponseCache = {
 /** When a kept answer stops being used, in milliseconds since 1970, whatever the platform does with its max-age. */
 export const expiresHeader = 'x-stackpose-expires';
 
+/**
+ * Until when a kept answer past `x-stackpose-expires` may still be served while a fresh one loads, in milliseconds since
+ * 1970. Only a route with `cache.stale` writes it, so an answer kept without it is never served stale.
+ */
+export const staleUntilHeader = 'x-stackpose-stale-until';
+
 /** What a cache key is made from. */
 export type CacheKeyInput = {
   /** The config's hash, so a changed config never reads what an older one kept. */

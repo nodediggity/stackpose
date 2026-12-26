@@ -265,3 +265,41 @@ test("a query parameter only one version reads splits the route's cache", async 
   assert.equal((await request('/home?lang=en&_=1', { 'x-app-version': '2.0' })).headers.get('x-stackpose-cache'), 'hit');
   assert.deepEqual(calls, ['/v2/me', '/v2/me']);
 });
+
+test('with stale, an answer past its ttl is still served, marked stale, until ttl + stale has passed', async () => {
+  const { request, cache, calls, reports, later } = setup({ cache: { ttl: '60s', stale: '1h' } });
+  await request();
+  const [kept] = [...cache.kept.values()];
+  assert.equal(kept?.headers.get('cache-control'), 'max-age=3660');
+  later(60_000);
+  const stale = await request();
+  assert.equal(stale.status, 200);
+  assert.equal(stale.headers.get('x-stackpose-cache'), 'stale');
+  assert.equal(stale.headers.get('cache-control'), 'no-store');
+  assert.equal(stale.headers.get('content-type'), 'application/json; charset=utf-8');
+  assert.match(stale.headers.get('server-timing') ?? '', /^cache;desc=stale, total;dur=\d+$/);
+  assert.deepEqual(await stale.json(), { name: 'Ada' });
+  assert.equal(reports.at(-1)?.cache, 'stale');
+  assert.deepEqual(reports.at(-1)?.steps, []);
+  assert.equal(calls.length, 1);
+});
+
+test('an answer past ttl + stale is missed', async () => {
+  const { request, later } = setup({ cache: { ttl: '60s', stale: '1h' } });
+  await request();
+  later(3_660_000);
+  assert.equal((await request()).headers.get('x-stackpose-cache'), 'miss');
+});
+
+test('an answer kept without a stale time, as by 1.3, is never served stale', async () => {
+  const { request, cache, later } = setup({ cache: { ttl: '60s', stale: '1h' } });
+  await request();
+  for (const [key, { body, headers }] of cache.kept) {
+    const old = new Headers(headers);
+    old.delete('x-stackpose-stale-until');
+    old.set('cache-control', 'max-age=60');
+    cache.kept.set(key, { body, headers: old });
+  }
+  later(60_000);
+  assert.equal((await request()).headers.get('x-stackpose-cache'), 'miss');
+});
