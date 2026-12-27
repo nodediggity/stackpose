@@ -17,6 +17,10 @@ A screen in your app often needs three or four API calls, and uses a handful of 
 </picture>
 </p>
 
+## See it working
+
+[stackpose-demo](https://github.com/nodediggity/stackpose-demo) is a deployed stackpose backend at `demo.stackpose.dev` and an iOS app that calls it, with a screen for each feature: composing upstreams, failures, stale caching, app versions and token checks. Each screen shows what the app gets and what stackpose did to make it. The repository has curl commands to try every route.
+
 ## Quick start
 
 ```sh
