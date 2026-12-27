@@ -104,10 +104,10 @@ test('nothing is loaded from another host: only links leave the site', () => {
   }
 });
 
-test('links to the source go to the real repository', () => {
+test('links to the source go to the real repositories: stackpose and its demo', () => {
   const links = pages.flatMap((page) => attributes(read(page), 'href')).filter((link) => link.includes('github.com'));
   assert.ok(links.length > 0);
-  for (const link of links) assert.match(link, /^https:\/\/github\.com\/nodediggity\/stackpose(\/|$)/, link);
+  for (const link of links) assert.match(link, /^https:\/\/github\.com\/nodediggity\/stackpose(-demo)?(\/|$)/, link);
 });
 
 test('the brand is written in lower case wherever a person reads it', () => {
@@ -131,6 +131,13 @@ test('the hero says what stackpose is, and how to start', () => {
   assert.equal(shown(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? '').trim(), 'One call from your app. The rest happens at the edge.');
   assert.match(text(html), /A screen often needs three or four API calls, and uses a few fields from each\. stackpose is an open-source backend-for-frontend you configure in YAML\./);
   assert.match(html, /<a class="button button-primary" href="#deploy">Get started<\/a>/);
+});
+
+test('the hero links to the working demo, and the README does too', () => {
+  const html = read('index.html');
+  assert.match(html, /<a class="button button-outline" href="https:\/\/github\.com\/nodediggity\/stackpose-demo">See it working<\/a>/);
+  const readme = readFileSync(join(import.meta.dirname, '..', 'README.md'), 'utf8');
+  assert.match(readme, /\(https:\/\/github\.com\/nodediggity\/stackpose-demo\)/);
 });
 
 test('the command shown runs the real CLI package, and its init makes a project', async () => {
